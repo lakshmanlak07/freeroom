@@ -3,7 +3,7 @@ import { currentCorrelationId, withCorrelationId } from './correlation';
 import { makeDb } from './data/db';
 import { createLogger } from './logger';
 import { metric } from './metrics';
-import { sweep } from './sweeper';
+import { sweepAllTenants } from './sweeper';
 import { lastSuccessfulSyncAt } from './sync/syncSchedule';
 
 const db = makeDb({ table: process.env.TABLE_NAME! });
@@ -13,7 +13,7 @@ export const handler = () =>
   withCorrelationId(undefined, async () => {
     const now = new Date();
     const log = base.child({ correlationId: currentCorrelationId() });
-    const result = await sweep(db, now);
+    const result = await sweepAllTenants(db, now);
     metric('AutoReleases', result.released);
     if (result.failed)
       log.error('sweep.item_failed', { failed: result.failed, errors: result.errors });

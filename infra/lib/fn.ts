@@ -42,7 +42,12 @@ export function apiFn(scope: Construct, id: string, p: FnProps): NodejsFunction 
     projectRoot: ROOT,
     depsLockFilePath: join(ROOT, 'pnpm-lock.yaml'),
     logGroup,
-    environment: { NODE_OPTIONS: '--enable-source-maps', ...p.environment },
+    environment: {
+      NODE_OPTIONS: '--enable-source-maps',
+      // FreeRoom Global: single-campus mode until the tenant claim + directory go live.
+      TENANT_FALLBACK: 'umass',
+      ...p.environment,
+    },
     bundling: {
       format: OutputFormat.ESM,
       target: 'node24',

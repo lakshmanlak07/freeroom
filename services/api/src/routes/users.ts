@@ -5,7 +5,7 @@ import {
   type MeResponse,
   type RegisterResponse,
 } from '@freeroom/shared';
-import { can } from '@freeroom/domain';
+import { can, isValidTenantUniversityId } from '@freeroom/domain';
 import { Hono } from 'hono';
 import type { Ctx, Env } from '../app';
 import { hashUniversityId } from '../auth';
@@ -40,7 +40,15 @@ export function registerRoutes(ctx: Ctx) {
     const sub = c.get('sub');
     const body = parse(RegisterRequestSchema, await c.req.json().catch(() => null));
     checkChannel(body.shareChannel, body.contact);
-    const uidHash = hashUniversityId(await need(ctx.uidPepper, 'UID pepper')(), body.universityId);
+    const tenant = c.get('tenant');
+    if (!isValidTenantUniversityId(tenant.universityIdPattern, body.universityId)) {
+      throw new AppError('VALIDATION_ERROR', `Not a valid ${tenant.shortName} University ID`);
+    }
+    const uidHash = hashUniversityId(
+      await need(ctx.uidPepper, 'UID pepper')(),
+      body.universityId,
+      tenant.id,
+    );
     const contactEnc = await need(ctx.contacts, 'Contact service').encrypt(sub, body.contact);
     const result = await registerUser(ctx.db, {
       userId: sub,

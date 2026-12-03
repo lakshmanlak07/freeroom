@@ -6,6 +6,7 @@ import type { RoomSearchQuery } from '@freeroom/shared';
 import type { Logger } from '../logger';
 import { bedrockFilters, type ConverseClient } from './bedrock';
 import { parseQuery, type ParseCtx } from './parser';
+import { tenantPrefix } from '../data/keys';
 
 export type NlSource = 'bedrock' | 'parser';
 export interface NlBedrock {
@@ -30,7 +31,8 @@ export async function understand(
   bedrock: NlBedrock | undefined,
   log: Logger,
 ): Promise<Understood> {
-  const key = query.toLowerCase().replace(/\s+/g, ' ').trim();
+  // Per tenant: filters depend on the campus's buildings and time zone.
+  const key = `${tenantPrefix()}|${query.toLowerCase().replace(/\s+/g, ' ').trim()}`;
   const hit = cache.get(key);
   if (hit && ctx.now.getTime() - hit.at < TTL_MS) return hit.value;
 

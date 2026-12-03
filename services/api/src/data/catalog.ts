@@ -2,7 +2,7 @@ import { BatchWriteCommand } from '@aws-sdk/lib-dynamodb';
 import type { Room } from '@freeroom/shared';
 import type { SourceBuilding, SourceRoom } from '../twentyfive/source';
 import { queryAll, type Db, type Item } from './db';
-import { keys } from './keys';
+import { keys, tenantPrefix } from './keys';
 
 export type CatalogRoom = Room & { twentyFiveLiveId: number };
 export interface Catalog {
@@ -56,7 +56,7 @@ export async function upsertCatalog(db: Db, buildings: SourceBuilding[], rooms: 
       ];
     }),
   ]);
-  cache.delete(db.table);
+  cache.delete(cacheKey(db));
 }
 
 export async function loadCatalog(db: Db): Promise<Catalog> {
@@ -103,12 +103,15 @@ export async function loadCatalog(db: Db): Promise<Catalog> {
 // PRD §6.2: the room set is small, so the catalog is cached in Lambda memory for 5 minutes.
 const TTL_MS = 5 * 60_000;
 const cache = new Map<string, { at: number; value: Promise<Catalog> }>();
+/** FreeRoom Global: one catalog per tenant (a table-only key served one campus's rooms to all). */
+const cacheKey = (db: Db) => `${db.table}|${tenantPrefix()}`;
 
 export function getCatalog(db: Db, nowMs: number): Promise<Catalog> {
-  const hit = cache.get(db.table);
+  const key = cacheKey(db);
+  const hit = cache.get(key);
   if (hit && nowMs - hit.at < TTL_MS) return hit.value;
   const value = loadCatalog(db);
-  cache.set(db.table, { at: nowMs, value });
-  value.catch(() => cache.delete(db.table));
+  cache.set(key, { at: nowMs, value });
+  value.catch(() => cache.delete(key));
   return value;
 }

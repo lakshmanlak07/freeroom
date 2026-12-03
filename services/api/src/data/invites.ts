@@ -102,7 +102,7 @@ export async function resolveInvite(db: Db, token: string, now: Date) {
   );
   const item = r.Item;
   if (!item) return null;
-  const stored = Buffer.from(String(item.PK).slice('INVITE#'.length), 'hex');
+  const stored = Buffer.from(String(item.PK).slice(keys.invite('').PK.length), 'hex');
   const want = Buffer.from(tokenHash, 'hex');
   if (stored.length !== want.length || !timingSafeEqual(stored, want)) return null;
   if ((item.ttl as number) * 1000 <= now.getTime()) return null; // expired, TTL not yet swept

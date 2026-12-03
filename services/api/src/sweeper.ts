@@ -7,6 +7,8 @@ import { shouldAutoRelease } from '@freeroom/domain';
 import { expireClaim, listDueClaims, listReservationClaims } from './data/claims';
 import type { Db } from './data/db';
 import { getReservation, listDueUnconfirmed, releaseUnconfirmed } from './data/reservations';
+import { listTenants } from './data/tenants';
+import { withTenant } from './tenantContext';
 
 export async function sweep(db: Db, now: Date, opts: { reservationId?: string } = {}) {
   const nowIso = now.toISOString();
@@ -42,4 +44,25 @@ export async function sweep(db: Db, now: Date, opts: { reservationId?: string } 
     }
   }
   return { released, expired, failed: errors.length, errors };
+}
+
+/**
+ * FreeRoom Global: sweep every tenant (the GSI4 sweep partitions are per tenant). One tenant's
+ * failure never blocks the others; SUSPENDED tenants are still swept so their holds expire.
+ */
+export async function sweepAllTenants(db: Db, now: Date) {
+  const total = { released: 0, expired: 0, failed: 0, errors: [] as string[] };
+  for (const t of await listTenants(db)) {
+    try {
+      const r = await withTenant(t.id, () => sweep(db, now));
+      total.released += r.released;
+      total.expired += r.expired;
+      total.failed += r.failed;
+      total.errors.push(...r.errors.map((e) => `${t.id}: ${e}`));
+    } catch (e) {
+      total.failed++;
+      total.errors.push(`${t.id}: ${(e as Error).name}`);
+    }
+  }
+  return total;
 }
