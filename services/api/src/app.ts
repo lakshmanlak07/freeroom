@@ -181,7 +181,7 @@ export function createApp(deps: AppDeps) {
       throw new AppError('TENANT_SUSPENDED', 'FreeRoom is paused at this campus');
     }
     c.set('tenant', tenant);
-    return withTenant(tenant.id, () => next());
+    return withTenant(tenant.id, () => next(), tenant.timeZone);
   });
 
   app.use('*', async (c, next) => {

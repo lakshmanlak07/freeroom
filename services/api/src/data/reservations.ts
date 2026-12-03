@@ -10,13 +10,12 @@ import {
   type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import {
-  campusDay,
-  campusDaysOf,
   coveringSlots,
   enumerateSlots,
   findClassConflicts,
   type ClassEvent,
 } from '@freeroom/domain';
+import { campusDay, campusDaysOf } from '../tenantTime';
 import type { ReleaseReason, ReservationEventType, ReservationStatus } from '@freeroom/shared';
 import { randomUUID } from 'node:crypto';
 import { currentCorrelationId } from '../correlation';

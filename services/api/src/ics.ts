@@ -3,7 +3,8 @@
  * VTIMEZONE for America/New_York, DTSTART/DTEND in campus local time with TZID, a stable UID,
  * SEQUENCE = reservation version (bumps on every change), and a 15-minute VALARM.
  */
-import { formatCampus } from '@freeroom/domain';
+import { currentTimeZone } from './tenantContext';
+import { formatCampus } from './tenantTime';
 
 export interface IcsEvent {
   uid: string;
@@ -70,19 +71,22 @@ const VTIMEZONE = [
 ];
 
 export function buildIcs(e: IcsEvent): string {
+  const nyc = currentTimeZone() === 'America/New_York';
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//FreeRoom//Campus Rooms//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    ...VTIMEZONE,
+    ...(nyc ? VTIMEZONE : []),
     'BEGIN:VEVENT',
     `UID:${e.uid}`,
     `SEQUENCE:${e.sequence}`,
     `DTSTAMP:${utc(e.stamp)}`,
-    `DTSTART;TZID=America/New_York:${local(e.start)}`,
-    `DTEND;TZID=America/New_York:${local(e.end)}`,
+    // FreeRoom Global: other campuses use UTC times (RFC 5545 form 2), which every calendar
+    // converts to the viewer's zone; New York keeps its v1 VTIMEZONE output byte for byte.
+    nyc ? `DTSTART;TZID=America/New_York:${local(e.start)}` : `DTSTART:${utc(e.start)}`,
+    nyc ? `DTEND;TZID=America/New_York:${local(e.end)}` : `DTEND:${utc(e.end)}`,
     `SUMMARY:${escapeText(e.summary)}`,
     `LOCATION:${escapeText(e.location)}`,
     `DESCRIPTION:${escapeText(e.description)}`,

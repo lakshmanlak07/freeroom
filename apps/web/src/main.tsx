@@ -8,6 +8,7 @@ import { router } from './App';
 import { AuthProvider } from './auth/AuthProvider';
 import { ToastProvider } from './components/Toast';
 import { ConfigContext, loadConfig } from './config';
+import { loadTenant, TenantContext } from './lib/tenant';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -26,16 +27,19 @@ async function boot() {
     await worker.start({ onUnhandledRequest: 'bypass', quiet: true });
   }
   const config = await loadConfig();
+  const tenant = await loadTenant(config.apiUrl);
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ConfigContext.Provider value={config}>
-        <QueryClientProvider client={queryClient}>
-          <ToastProvider>
-            <AuthProvider>
-              <RouterProvider router={router} />
-            </AuthProvider>
-          </ToastProvider>
-        </QueryClientProvider>
+        <TenantContext.Provider value={tenant}>
+          <QueryClientProvider client={queryClient}>
+            <ToastProvider>
+              <AuthProvider>
+                <RouterProvider router={router} />
+              </AuthProvider>
+            </ToastProvider>
+          </QueryClientProvider>
+        </TenantContext.Provider>
       </ConfigContext.Provider>
     </StrictMode>,
   );

@@ -1,5 +1,5 @@
 /** FreeRoom Global public routes (PRD-GLOBAL §7). No PII in or out. */
-import { campusDay, tenantForEmailDomain } from '@freeroom/domain';
+import { tenantForEmailDomain } from '@freeroom/domain';
 import { CampusRequestSchema, EmailDomainSchema, PublicTenantConfigSchema } from '@freeroom/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -33,7 +33,8 @@ export function globalTenantRoutes(ctx: Ctx) {
   /** "Bring FreeRoom to my campus": domain + campus name only. */
   r.post('/campus-requests', async (c) => {
     const body = parse(CampusRequestSchema, await c.req.json().catch(() => null));
-    await recordCampusRequest(ctx.db, body, campusDay(ctx.now()));
+    // UTC day: this route belongs to no campus, so it has no campus time zone.
+    await recordCampusRequest(ctx.db, body, ctx.now().toISOString().slice(0, 10));
     return c.json({ ok: true as const }, 202);
   });
   return r;

@@ -54,7 +54,7 @@ export async function sweepAllTenants(db: Db, now: Date) {
   const total = { released: 0, expired: 0, failed: 0, errors: [] as string[] };
   for (const t of await listTenants(db)) {
     try {
-      const r = await withTenant(t.id, () => sweep(db, now));
+      const r = await withTenant(t.id, () => sweep(db, now), t.timeZone);
       total.released += r.released;
       total.expired += r.expired;
       total.failed += r.failed;

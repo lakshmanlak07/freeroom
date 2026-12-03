@@ -2,13 +2,8 @@
  * Deterministic UMass-like campus in raw 25Live shape. The same raw records feed MockSource
  * (through mapper.ts, so the mapper is exercised) and the /mock25live/* endpoints.
  */
-import {
-  addDays,
-  campusLocalToUtc,
-  formatCampus,
-  overlaps,
-  type ClassEvent,
-} from '@freeroom/domain';
+import { addDays, overlaps, type ClassEvent } from '@freeroom/domain';
+import { campusLocalToUtc, formatCampus } from '../tenantTime';
 import { CAMPUS_BUILDINGS } from './campus';
 import { mapReservation, mapSpace, type RawReservation, type RawSpace } from './mapper';
 import type { ScheduleSource, SourceRoom } from './source';

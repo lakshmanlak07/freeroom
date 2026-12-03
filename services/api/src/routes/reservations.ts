@@ -1,8 +1,6 @@
 import {
   DEFAULT_ROLE_LIMITS,
   addDays,
-  campusDayStart,
-  campusDaysOf,
   can,
   canConfirm,
   cutoffAt,
@@ -12,6 +10,7 @@ import {
   type ClassEvent,
   type Interval,
 } from '@freeroom/domain';
+import { campusDayStart, campusDaysOf } from '../tenantTime';
 import {
   CreateReservationRequestSchema,
   MyReservationsQuerySchema,

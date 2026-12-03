@@ -8,9 +8,15 @@
  * current UMass-only deployment). A multi-tenant deployment leaves it unset.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { isTenantSlug } from '@freeroom/domain';
+import { CAMPUS_TZ, isTenantSlug } from '@freeroom/domain';
 
-const store = new AsyncLocalStorage<string>();
+interface TenantScope {
+  id: string;
+  /** IANA zone of the campus; absent = the v1 campus zone (CAMPUS_TZ). */
+  timeZone?: string;
+}
+
+const store = new AsyncLocalStorage<TenantScope>();
 
 export class TenantContextMissing extends Error {
   constructor() {
@@ -25,13 +31,24 @@ export const fallbackTenant = (): string | undefined => {
 };
 
 export function currentTenant(): string {
-  const t = store.getStore() ?? fallbackTenant();
+  const t = store.getStore()?.id ?? fallbackTenant();
   if (!t) throw new TenantContextMissing();
   return t;
 }
 
-/** Run `fn` with `tenantId` as the tenant for every key built inside it. */
-export function withTenant<T>(tenantId: string, fn: () => T): T {
+/**
+ * BR-10 (FreeRoom Global): the campus time zone of the current unit of work. Falls back to the
+ * v1 campus zone only in single-campus mode (no scope, or a scope without a zone).
+ */
+export function currentTimeZone(): string {
+  const scope = store.getStore();
+  if (scope?.timeZone) return scope.timeZone;
+  currentTenant(); // fail closed exactly like keys do
+  return CAMPUS_TZ;
+}
+
+/** Run `fn` with `tenantId` (and its campus time zone) as the tenant for everything inside it. */
+export function withTenant<T>(tenantId: string, fn: () => T, timeZone?: string): T {
   if (!isTenantSlug(tenantId)) throw new Error(`invalid tenant id ${JSON.stringify(tenantId)}`);
-  return store.run(tenantId, fn);
+  return store.run({ id: tenantId, ...(timeZone && { timeZone }) }, fn);
 }
