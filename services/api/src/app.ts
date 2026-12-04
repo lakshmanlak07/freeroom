@@ -1,4 +1,4 @@
-import { checkTenantMatch, tenantFromHost, type RoleLimits } from '@freeroom/domain';
+import { checkTenantMatch, isTenantSlug, tenantFromHost, type RoleLimits } from '@freeroom/domain';
 import {
   ERROR_STATUS,
   type ApiError,
@@ -123,6 +123,12 @@ const PUBLIC_READ = (method: string, path: string) =>
     path === '/rooms' ||
     /^\/rooms\/[^/]+(\/schedule)?$/.test(path) ||
     /^\/invites\/[^/]+(\/calendar\.ics)?$/.test(path)); // invite previews work signed out
+/** Writes a PREVIEW campus still accepts (BR-12): account upkeep only. */
+const PREVIEW_ALLOWED = (method: string, path: string) =>
+  (method === 'POST' && path === '/register') ||
+  (method === 'PATCH' && path === '/me') ||
+  (method === 'DELETE' && path === '/me') ||
+  (method === 'POST' && path === '/me/notifications/read');
 const ALLOWED_UNREGISTERED = (method: string, path: string) =>
   (method === 'POST' && path === '/register') || (method === 'GET' && path === '/me');
 
@@ -173,12 +179,29 @@ export function createApp(deps: AppDeps) {
     if (c.req.path === '/health' || GLOBAL_PUBLIC(c.req.path)) return next();
     // Behind CloudFront the API host is execute-api; the viewer host arrives as x-forwarded-host.
     const host = c.req.header('x-forwarded-host') ?? c.req.header('host') ?? '';
+    // The native app (one app for every campus) has no campus host: it names the campus the user
+    // picked in x-freeroom-tenant. Like the host, it only selects; the token must still match it.
+    const picked = c.req.header('x-freeroom-tenant')?.toLowerCase();
     const tenantId =
-      (ctx.baseDomain ? tenantFromHost(host, ctx.baseDomain) : null) ?? fallbackTenant();
+      (ctx.baseDomain ? tenantFromHost(host, ctx.baseDomain) : null) ??
+      (picked && isTenantSlug(picked) ? picked : null) ??
+      fallbackTenant();
     const tenant = tenantId ? await ctx.tenants(tenantId) : null;
     if (!tenant) throw new AppError('TENANT_NOT_FOUND', 'No FreeRoom campus at this address');
     if (tenant.status === 'SUSPENDED') {
       throw new AppError('TENANT_SUSPENDED', 'FreeRoom is paused at this campus');
+    }
+    // BR-12: a PREVIEW campus is browse-only until its class data is live. Account upkeep
+    // (register, profile, deletion, notifications) still works.
+    if (
+      tenant.status === 'PREVIEW' &&
+      !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) &&
+      !PREVIEW_ALLOWED(c.req.method, c.req.path)
+    ) {
+      throw new AppError(
+        'TENANT_PREVIEW_ONLY',
+        `Reservations open when ${tenant.shortName} class data is live`,
+      );
     }
     c.set('tenant', tenant);
     return withTenant(tenant.id, () => next(), tenant.timeZone);

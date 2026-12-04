@@ -30,6 +30,7 @@ import { Button, inputClass } from '@/components/ui/button';
 import { campusDay, fmtTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { fmtDistance, fmtWalk, reservePrefill, verdict, type Tone } from './format';
+import { useCanReserve } from '@/lib/tenant';
 
 type Origin =
   | { kind: 'locating' }
@@ -107,7 +108,8 @@ export function DirectionsPanel({
 
   const r = route.data;
   const v = r && verdict(r.arrival);
-  const prefill = r && reservePrefill(r);
+  const canReserve = useCanReserve(); // BR-12
+  const prefill = canReserve ? r && reservePrefill(r) : null;
   const err = route.error instanceof ApiError ? route.error : null;
 
   const controls = (

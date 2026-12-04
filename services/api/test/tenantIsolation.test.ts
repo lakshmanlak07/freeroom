@@ -153,6 +153,81 @@ describe('BR-11: no data crosses the boundary', () => {
   });
 });
 
+describe('BR-12: PREVIEW campuses are browse-only', () => {
+  const PREVIEW = { 'x-forwarded-host': `preview.${BASE}`, 'x-dev-tenant': 'preview' };
+  beforeAll(async () => {
+    const umass = TENANT_REGISTRY.find((x) => x.id === 'umass')!;
+    await putTenant(t.db, {
+      ...umass,
+      id: 'preview',
+      name: 'Preview University',
+      shortName: 'Preview',
+      status: 'PREVIEW',
+      emailDomains: ['preview.edu'],
+    });
+  });
+
+  it('browsing works', async () => {
+    expect((await t.req('student1', 'GET', '/rooms', undefined, PREVIEW)).status).toBe(200);
+  });
+
+  it('registering works', async () => {
+    const r = await t.req(
+      'student1',
+      'POST',
+      '/register',
+      {
+        universityId: '33012345',
+        displayAlias: 'Previewer',
+        contact: { email: 'p@preview.edu' },
+        shareChannel: 'email',
+      },
+      PREVIEW,
+    );
+    expect(r.status).toBe(201);
+  });
+
+  it('reserving is refused with TENANT_PREVIEW_ONLY', async () => {
+    const r = await t.req(
+      'student1',
+      'POST',
+      '/reservations',
+      {
+        roomId: 'LGRT-0101',
+        start: '2026-11-17T20:00:00Z',
+        end: '2026-11-17T21:00:00Z',
+        partySize: 1,
+      },
+      { ...PREVIEW, 'idempotency-key': 'iso-key-0009' },
+    );
+    expect(r.status).toBe(403);
+    expect(r.body.error.code).toBe('TENANT_PREVIEW_ONLY');
+  });
+});
+
+describe('the native app names its campus in a header', () => {
+  const APP = { 'x-freeroom-tenant': 'test2' };
+  it('the header selects the campus (no campus host)', async () => {
+    const r = await t.app.request('/tenant', { headers: APP });
+    expect(((await r.json()) as { id: string }).id).toBe('test2');
+  });
+  it('the token must still match it', async () => {
+    const r = await t.req('student1', 'GET', '/me/reservations', undefined, APP);
+    expect(r.body.error.code).toBe('TENANT_MISMATCH');
+  });
+  it('with a matching token it works', async () => {
+    const r = await t.req('student1', 'GET', '/me/reservations', undefined, {
+      ...APP,
+      'x-dev-tenant': 'test2',
+    });
+    expect(r.status).toBe(200);
+  });
+  it('a campus host beats the header', async () => {
+    const r = await t.app.request('/tenant', { headers: { ...APP, ...UMASS } });
+    expect(((await r.json()) as { id: string }).id).toBe('umass');
+  });
+});
+
 describe('tenant resolution', () => {
   it('unknown campus host → 404 TENANT_NOT_FOUND', async () => {
     const r = await t.req('student1', 'GET', '/rooms', undefined, {

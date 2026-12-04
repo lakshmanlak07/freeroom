@@ -18,11 +18,38 @@ import { RegisterPage } from './pages/RegisterPage';
 import { RoomPage } from './pages/RoomPage';
 import { SearchPage } from './pages/SearchPage';
 import { NotFoundPage } from './pages/SimplePages';
+import { CampusPage } from './pages/CampusPage';
+import { RequireCampus } from './components/RequireCampus';
 
 export const router = createBrowserRouter([
-  { path: '/welcome', element: <LandingPage />, errorElement: <RouteError /> },
-  { path: '/login', element: <LoginPage />, errorElement: <RouteError /> },
-  { path: '/register', element: <RegisterPage />, errorElement: <RouteError /> },
+  { path: '/campus', element: <CampusPage />, errorElement: <RouteError /> },
+  {
+    path: '/welcome',
+    element: (
+      <RequireCampus>
+        <LandingPage />
+      </RequireCampus>
+    ),
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/login',
+    element: (
+      <RequireCampus>
+        <LoginPage />
+      </RequireCampus>
+    ),
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/register',
+    element: (
+      <RequireCampus>
+        <RegisterPage />
+      </RequireCampus>
+    ),
+    errorElement: <RouteError />,
+  },
   {
     path: '/i/:token',
     element: (
@@ -34,9 +61,11 @@ export const router = createBrowserRouter([
   },
   {
     element: (
-      <RequireAuth>
-        <AppShell />
-      </RequireAuth>
+      <RequireCampus>
+        <RequireAuth>
+          <AppShell />
+        </RequireAuth>
+      </RequireCampus>
     ),
     errorElement: <RouteError />,
     children: [

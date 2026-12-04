@@ -18,6 +18,7 @@ import { Navigate, useLocation } from 'react-router';
 import { ApiError, createApi, type Api } from '../api/client';
 import { useConfig, usesCognito, type AppConfig } from '../config';
 import { onMeFailure, signInPathFor } from './session';
+import { chosenCampus } from '@/lib/tenant';
 
 type Status = 'loading' | 'signedOut' | 'needsRegistration' | 'ready' | 'error';
 
@@ -86,7 +87,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const api = useMemo(
     () =>
       createApi(config.apiUrl, async (): Promise<Record<string, string>> => {
-        if (mode === 'dev') return devUser ? { 'x-dev-user': devUser } : {};
+        if (mode === 'dev') {
+          // Dev stand-in for the token's campus claim (FreeRoom Global BR-11).
+          const campus = chosenCampus();
+          return devUser
+            ? { 'x-dev-user': devUser, ...(campus && { 'x-dev-tenant': campus }) }
+            : {};
+        }
         const auth = await amplify(config);
         const token = (await auth.fetchAuthSession()).tokens?.idToken?.toString();
         return token ? { authorization: `Bearer ${token}` } : {};
