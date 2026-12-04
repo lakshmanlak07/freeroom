@@ -8,6 +8,36 @@ green (tests, typecheck, lint) and with a commit, as CLAUDE.md requires.
 
 ---
 
+## Status (2026-12-03): Prompts 1–8 are built
+
+All on branch `claude/freeroom-global-expansion-4e51c3` (PR #1), one commit per prompt, every check
+green: 491 tests (api 238, domain 161, web 50, infra 28, shared 14), lint, typecheck, web build,
+plus Playwright in Chrome for the new screens (campus picker + axe, waitlist, preview mode,
+legal pages, account deletion).
+
+**Before merging or deploying (important):**
+1. Every DynamoDB key now starts with `T#umass#`. Deploying without running
+   `services/api/scripts/migrate-tenant.ts` first makes existing data invisible to the app.
+   Merging to `main` auto-deploys **dev** (its demo data re-seeds every 2 h, so dev recovers);
+   **prod needs the migration first**: dry run, then `--apply`, against the prod table.
+2. The deploy adds CORS for the native app origins and a CloudFront header change: review the
+   `cdk diff`.
+
+Deviations from the prompt text, on purpose:
+- Prompt 2: the tenant comes from a fail-closed AsyncLocalStorage context (like correlation ids)
+  instead of a new first argument on ~140 call sites. Missing context throws; the isolation suite
+  proves the boundary. The sweeper's GSI4 partitions are per tenant (stricter than the PRD).
+- Prompt 2: UMass keeps its v1 University-ID hash input, so no re-hashing is needed; other campuses
+  hash `tenant:ID`.
+- Prompt 4: the native app names its campus in `x-freeroom-tenant` (it has no campus host); the
+  token must still match.
+- Prompt 6: the app's WebView origin is `app.freeroom.app`, not `localhost`, because production
+  must never trust a localhost origin (an existing infra test).
+
+Found and fixed along the way: three in-memory caches served one campus's data to every campus;
+idempotency records kept a deleted user's alias (now erased via pointers); a CI-blocking critical
+`cross-spawn` advisory.
+
 ## What is already done (G0, step 1)
 
 Uncommitted in this worktree, all tests green (domain: 153 tests, 100% coverage; shared: 14 tests):
