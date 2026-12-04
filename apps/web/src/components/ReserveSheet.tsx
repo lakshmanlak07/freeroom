@@ -24,6 +24,7 @@ import type { ReservationDetail } from '@freeroom/shared';
 import { useToast } from './Toast';
 import type { ScheduleItem } from './TimelineBlock';
 import { Button, inputClass } from './ui/button';
+import { haptic } from '@/lib/native';
 
 const SLOT = 15 * 60_000;
 const ROLE_LABEL: Record<Role, string> = {
@@ -155,6 +156,7 @@ export function ReserveSheet({
     onSuccess: (r) => {
       onChanged();
       celebrate();
+      void haptic('success');
       toast({
         tone: 'success',
         title: `Reserved ${room.name}`,

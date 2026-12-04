@@ -21,6 +21,7 @@ import { useConfig, useFeature } from '@/config';
 import { mapStyleFor, redactKey, type ColorScheme } from '@/lib/mapStyle';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
+import { currentPosition, isNative } from '@/lib/native';
 
 maplibregl.setWorkerUrl(workerUrl);
 const CENTER: [number, number] = [-72.5276, 42.3918];
@@ -183,13 +184,12 @@ export default function MapPage() {
   /** Opt-in; the position never leaves the browser. */
   const nearMe = () => {
     setGeoError(null);
-    if (!('geolocation' in navigator)) {
+    if (!isNative() && !('geolocation' in navigator)) {
       setGeoError('This browser can’t share your location — pick a building instead.');
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        const p = { lat: coords.latitude, lng: coords.longitude };
+    currentPosition().then(
+      (p) => {
         setMe(p);
         const m = map.current;
         if (!m) return; // map was re-initialised or left while we waited
@@ -203,7 +203,6 @@ export default function MapPage() {
         m.flyTo({ center: [p.lng, p.lat], zoom: 16 });
       },
       () => setGeoError('Location is off or blocked — you can still pick a building.'),
-      { enableHighAccuracy: true, timeout: 10_000 },
     );
   };
 

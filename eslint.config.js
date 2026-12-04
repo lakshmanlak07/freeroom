@@ -11,6 +11,9 @@ export default tseslint.config(
       '**/coverage/**',
       '**/cdk.out/**',
       '**/node_modules/**',
+      // Capacitor native projects (Xcode/Gradle-managed; their public/ is a copy of dist)
+      'apps/web/android/**',
+      'apps/web/ios/**',
     ],
   },
   js.configs.recommended,

@@ -30,6 +30,7 @@ import { useFeature } from '@/config';
 import { studySession } from '@/lib/calendar';
 import { campusDay, fmtDay, fmtDuration, fmtRange, fmtTime, useNow } from '@/lib/time';
 import { cn } from '@/lib/utils';
+import { haptic } from '@/lib/native';
 
 const PILL: Record<string, [string, string]> = {
   PENDING_CONFIRMATION: ['Pending confirmation', 'bg-amber/10 text-amber-ink'],
@@ -162,6 +163,7 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
   const confirm = useMutation({
     mutationFn: () => api.confirmReservation(r.id),
     onSuccess: () => (
+      void haptic('success'),
       toast({
         tone: 'success',
         title: 'Confirmed',

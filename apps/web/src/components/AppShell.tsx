@@ -17,6 +17,7 @@ import { NotificationBell, useNotifications } from '@/pages/NotificationsPage';
 import { useConfig, useFeature } from '@/config';
 import { useTenant } from '@/lib/tenant';
 import { PreviewBanner } from './PreviewBanner';
+import { NativeBridge } from './NativeBridge';
 import { DeleteAccountButton } from './DeleteAccount';
 import { LegalLinks } from './LegalLinks';
 import { cn } from '@/lib/utils';
@@ -179,6 +180,7 @@ export function AppShell() {
         </main>
         {config.demoMode && <GuidedTour />}
         <FoxCompanion />
+        <NativeBridge />
       </div>
 
       <nav

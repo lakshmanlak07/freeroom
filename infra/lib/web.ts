@@ -27,7 +27,7 @@ import {
 import { Construct } from 'constructs';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, devOrigins, type Stage } from './fn';
+import { NATIVE_APP_ORIGINS, ROOT, devOrigins, type Stage } from './fn';
 
 const WEB_DIST = join(ROOT, 'apps/web/dist');
 
@@ -139,7 +139,12 @@ export class Web extends Construct {
       restrictions: {
         allowActions: ['geo-maps:GetTile', 'geo-maps:GetStaticMap'],
         allowResources: [`arn:aws:geo-maps:${region}::provider/default`],
-        allowReferers: [`${this.url}/*`, ...devOrigins(props.stage, '/*')],
+        allowReferers: [
+          `${this.url}/*`,
+          ...devOrigins(props.stage, '/*'),
+          // FreeRoom Global: the native apps' WebView origins (never localhost; see fn.ts).
+          ...NATIVE_APP_ORIGINS.map((o) => `${o}/*`),
+        ],
       },
     });
     const keyValue = new AwsCustomResource(this, 'MapKeyValue', {
