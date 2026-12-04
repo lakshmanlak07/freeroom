@@ -1,11 +1,5 @@
-import {
-  ACTIVE_RESERVATION_STATUSES,
-  addDays,
-  campusDay,
-  campusDayStart,
-  campusDaysOf,
-  overlaps,
-} from '@freeroom/domain';
+import { ACTIVE_RESERVATION_STATUSES, addDays, overlaps } from '@freeroom/domain';
+import { campusDay, campusDayStart, campusDaysOf } from '../tenantTime';
 import {
   NaturalSearchRequestSchema,
   RoomSearchQuerySchema,

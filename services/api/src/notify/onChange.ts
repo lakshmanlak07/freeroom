@@ -8,10 +8,12 @@ import { unmarshall } from '@aws-sdk/util-dynamodb';
 import type { AlternativeRoom } from '@freeroom/shared';
 import type { ContactService } from '../contact';
 import type { Db, Item } from '../data/db';
+import { tenantOfPk } from '../data/keys';
 import { putNotification, type NotificationDraft } from '../data/notifications';
 import { getPrivate } from '../data/users';
 import type { Logger } from '../logger';
 import { metric } from '../metrics';
+import { fallbackTenant, withTenant } from '../tenantContext';
 
 export interface ChangeRecord {
   eventName?: 'INSERT' | 'MODIFY' | 'REMOVE';
@@ -175,7 +177,22 @@ export async function onChange(deps: OnChangeDeps, records: ChangeRecord[]): Pro
         reservationId: r.newImage.reservationId,
       });
   }
-  for (const draft of records.flatMap(mapRecord)) {
+  for (const r of records) {
+    // FreeRoom Global: each stream record carries its tenant in its key (T#{tenant}#…). A
+    // record without one is from before the migration and belongs to the fallback tenant.
+    const tenant = tenantOfPk(r.newImage?.PK ?? r.oldImage?.PK) ?? fallbackTenant();
+    if (!tenant) {
+      deps.log.warn('notify.no_tenant', { eventType: r.newImage?.type });
+      continue;
+    }
+    created += await withTenant(tenant, () => deliver(deps, mapRecord(r)));
+  }
+  return created;
+}
+
+async function deliver(deps: OnChangeDeps, drafts: NotificationDraft[]): Promise<number> {
+  let created = 0;
+  for (const draft of drafts) {
     if (!(await putNotification(deps.db, draft))) continue; // duplicate delivery
     created++;
     if (deps.sendEmail && deps.contacts) {

@@ -1,5 +1,6 @@
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 
+/** Default tenant (UMass) time zone. Multi-tenant callers pass the tenant's `timeZone`. */
 export const CAMPUS_TZ = 'America/New_York';
 export const SLOT_MINUTES = 15;
 export const MINUTE_MS = 60_000;
@@ -17,8 +18,9 @@ export const overlaps = (a: Interval, b: Interval): boolean =>
   a.start.getTime() < b.end.getTime() && b.start.getTime() < a.end.getTime();
 
 /**
- * 15-min alignment on the UTC epoch. New York offsets are whole hours, so this is
- * identical to campus-local alignment.
+ * 15-min alignment on the UTC epoch. Every real UTC offset is a multiple of 15 minutes
+ * (New York, Kolkata +5:30, Kathmandu +5:45, Adelaide +9:30), so this is identical to
+ * campus-local alignment in every tenant time zone (FreeRoom Global, BR-10).
  */
 export const isSlotAligned = (d: Date): boolean => d.getTime() % SLOT_MS === 0;
 
@@ -48,25 +50,28 @@ export function coveringSlots(iv: Interval): Date[] {
 }
 
 /** Campus calendar day (yyyy-MM-dd) for an instant. */
-export const campusDay = (d: Date): string => formatInTimeZone(d, CAMPUS_TZ, 'yyyy-MM-dd');
+export const campusDay = (d: Date, tz: string = CAMPUS_TZ): string =>
+  formatInTimeZone(d, tz, 'yyyy-MM-dd');
 
-export const formatCampus = (d: Date, pattern: string): string =>
-  formatInTimeZone(d, CAMPUS_TZ, pattern);
+export const formatCampus = (d: Date, pattern: string, tz: string = CAMPUS_TZ): string =>
+  formatInTimeZone(d, tz, pattern);
 
 /** Calendar arithmetic on yyyy-MM-dd strings (no time zone involved). */
 export const addDays = (day: string, n: number): string =>
   new Date(Date.parse(`${day}T12:00:00Z`) + n * 24 * HOUR_MS).toISOString().slice(0, 10);
 
 /** UTC instant of campus midnight starting `day` (23h/25h days handled by the TZ db). */
-export const campusDayStart = (day: string): Date => fromZonedTime(`${day}T00:00`, CAMPUS_TZ);
+export const campusDayStart = (day: string, tz: string = CAMPUS_TZ): Date =>
+  fromZonedTime(`${day}T00:00`, tz);
 
 /** Campus days touched by [start, end). */
-export function campusDaysOf(iv: Interval): string[] {
+export function campusDaysOf(iv: Interval, tz: string = CAMPUS_TZ): string[] {
   const days: string[] = [];
-  const last = campusDay(new Date(iv.end.getTime() - 1));
-  for (let d = campusDay(iv.start); d <= last; d = addDays(d, 1)) days.push(d);
+  const last = campusDay(new Date(iv.end.getTime() - 1), tz);
+  for (let d = campusDay(iv.start, tz); d <= last; d = addDays(d, 1)) days.push(d);
   return days;
 }
 
 /** Campus wall-clock time ("2026-11-16T09:00") → UTC instant. */
-export const campusLocalToUtc = (local: string): Date => fromZonedTime(local, CAMPUS_TZ);
+export const campusLocalToUtc = (local: string, tz: string = CAMPUS_TZ): Date =>
+  fromZonedTime(local, tz);

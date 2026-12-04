@@ -10,13 +10,12 @@ import {
   type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import {
-  campusDay,
-  campusDaysOf,
   coveringSlots,
   enumerateSlots,
   findClassConflicts,
   type ClassEvent,
 } from '@freeroom/domain';
+import { campusDay, campusDaysOf } from '../tenantTime';
 import type { ReleaseReason, ReservationEventType, ReservationStatus } from '@freeroom/shared';
 import { randomUUID } from 'node:crypto';
 import { currentCorrelationId } from '../correlation';
@@ -294,6 +293,14 @@ export async function createReservation(db: Db, input: CreateInput): Promise<Cre
           ConditionExpression: 'attribute_not_exists(PK)',
         },
       })),
+      // LAST, so the positions LOCK0 + i (cancellation-reason mapping) never move: a pointer in
+      // the user's own partition, so account deletion can find the idempotency record above.
+      {
+        Put: {
+          TableName: db.table,
+          Item: { ...keys.idempotencyRef(idem.userId, idem.key), ttl: ttlFrom(now, 1) },
+        },
+      },
     ];
 
     try {

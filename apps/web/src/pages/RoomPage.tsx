@@ -40,6 +40,7 @@ import {
 } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { useFeature } from '@/config';
+import { useCanReserve } from '@/lib/tenant';
 
 const SLOT = 15 * 60_000;
 const VIEW_KEY = 'freeroom.timelineView';
@@ -76,6 +77,7 @@ function liveStatus(
 export function RoomPage() {
   const { roomId = '' } = useParams();
   const directions = useFeature('directions');
+  const canReserve = useCanReserve(); // BR-12: browse-only on PREVIEW campuses
   const { api, me } = useAuth();
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
@@ -271,14 +273,16 @@ export function RoomPage() {
                 <Footprints className="size-4" aria-hidden /> Get me there
               </Link>
             )}
-            <Button onClick={reserveNext} disabled={!room.data} className="whitespace-nowrap">
-              <CalendarPlus className="size-4" aria-hidden /> Reserve
-              <span className="hidden sm:inline"> a time</span>
-            </Button>
+            {canReserve && (
+              <Button onClick={reserveNext} disabled={!room.data} className="whitespace-nowrap">
+                <CalendarPlus className="size-4" aria-hidden /> Reserve
+                <span className="hidden sm:inline"> a time</span>
+              </Button>
+            )}
           </div>
         </div>
 
-        <Legend />
+        <Legend canReserve={canReserve} />
 
         {schedule.isError ? (
           <EmptyState
@@ -297,31 +301,35 @@ export function RoomPage() {
               items={items}
               now={now}
               maxMinutes={maxMinutes}
-              onSelect={(start, end) => setRange({ start, end })}
+              onSelect={(start, end) => canReserve && setRange({ start, end })}
               onRequest={setClaim}
             />
-            <p className="text-xs text-muted">
-              <span className="pointer-coarse:hidden">
-                Click or drag on open space to reserve (15-minute steps). Hover or focus a block for
-                details.
-              </span>
-              <span className="hidden pointer-coarse:inline">
-                Tap a start time, then an end time (15-minute steps). Swipe to see the whole day;
-                tap a block for details.
-              </span>
-            </p>
+            {canReserve ? (
+              <p className="text-xs text-muted">
+                <span className="pointer-coarse:hidden">
+                  Click or drag on open space to reserve (15-minute steps). Hover or focus a block
+                  for details.
+                </span>
+                <span className="hidden pointer-coarse:inline">
+                  Tap a start time, then an end time (15-minute steps). Swipe to see the whole day;
+                  tap a block for details.
+                </span>
+              </p>
+            ) : (
+              <p className="text-xs text-muted">Tap or focus a block for details.</p>
+            )}
           </>
         ) : (
           <TextView
             day={day}
             items={items}
             now={now}
-            onSelect={(start, end) => setRange({ start, end })}
+            onSelect={(start, end) => canReserve && setRange({ start, end })}
           />
         )}
       </div>
 
-      {room.data && (
+      {room.data && canReserve && (
         <ReserveSheet
           room={room.data}
           day={day}
@@ -344,7 +352,7 @@ export function RoomPage() {
 }
 
 /** BR-2: color AND pattern/icon. */
-function Legend() {
+function Legend({ canReserve }: { canReserve: boolean }) {
   return (
     <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted" aria-label="Legend">
       <li className="inline-flex items-center gap-1.5">
@@ -367,7 +375,7 @@ function Legend() {
       </li>
       <li className="inline-flex items-center gap-1.5">
         <span className="size-4 rounded border border-free bg-free-50" aria-hidden />
-        Free — click or drag to reserve
+        {canReserve ? 'Free — click or drag to reserve' : 'Free'}
       </li>
     </ul>
   );

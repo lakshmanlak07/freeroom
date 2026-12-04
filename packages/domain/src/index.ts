@@ -8,3 +8,4 @@ export * from './validation';
 export * from './alternatives';
 export * from './privacy';
 export * from './arrival';
+export * from './tenant';

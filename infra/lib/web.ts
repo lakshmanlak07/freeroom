@@ -27,7 +27,7 @@ import {
 import { Construct } from 'constructs';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, devOrigins, type Stage } from './fn';
+import { NATIVE_APP_ORIGINS, ROOT, devOrigins, type Stage } from './fn';
 
 const WEB_DIST = join(ROOT, 'apps/web/dist');
 
@@ -139,7 +139,12 @@ export class Web extends Construct {
       restrictions: {
         allowActions: ['geo-maps:GetTile', 'geo-maps:GetStaticMap'],
         allowResources: [`arn:aws:geo-maps:${region}::provider/default`],
-        allowReferers: [`${this.url}/*`, ...devOrigins(props.stage, '/*')],
+        allowReferers: [
+          `${this.url}/*`,
+          ...devOrigins(props.stage, '/*'),
+          // FreeRoom Global: the native apps' WebView origins (never localhost; see fn.ts).
+          ...NATIVE_APP_ORIGINS.map((o) => `${o}/*`),
+        ],
       },
     });
     const keyValue = new AwsCustomResource(this, 'MapKeyValue', {
@@ -160,8 +165,9 @@ export class Web extends Construct {
   routeApi(httpApi: HttpApi, originVerify: string): string {
     const strip = new CfFunction(this, 'ApiPrefixStrip', {
       code: FunctionCode.fromInline(
-        // Also tells the API its public origin (invite links); overwrites anything a client sent.
-        String.raw`function handler(e){var r=e.request;r.uri=r.uri.replace(/^\/api/,'')||'/';r.headers['x-freeroom-origin']={value:'https://'+r.headers.host.value};return r;}`,
+        // Also tells the API its public origin (invite links) and the viewer host (FreeRoom Global
+        // picks the campus from it); both overwrite anything a client sent, so neither is spoofable.
+        String.raw`function handler(e){var r=e.request;r.uri=r.uri.replace(/^\/api/,'')||'/';r.headers['x-freeroom-origin']={value:'https://'+r.headers.host.value};r.headers['x-forwarded-host']={value:r.headers.host.value};return r;}`,
       ),
     });
     this.distribution.addBehavior(

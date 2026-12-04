@@ -29,6 +29,7 @@ import {
   RouteResponseSchema,
   type ApproveMode,
 } from '@freeroom/shared';
+import { campusHeader } from '../lib/tenant';
 
 /** Untyped JSON object (demo/admin responses that the UI only logs). */
 const AnyObject = { parse: (d: unknown) => (d ?? {}) as Record<string, unknown> };
@@ -81,6 +82,7 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
         method,
         headers: {
           ...(opts.body !== undefined && { 'content-type': 'application/json' }),
+          ...campusHeader(),
           ...(await authHeaders()),
           ...opts.headers,
         },
@@ -136,6 +138,8 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
         throw e;
       }
     },
+    /** App Store 5.1.1(v): erase my FreeRoom data (the caller then deletes the Cognito user). */
+    deleteAccount: () => request('DELETE', '/me', AnyObject, { body: { confirm: 'DELETE' } }),
     register: (body: RegisterRequest) =>
       request('POST', '/register', RegisterResponseSchema, { body }),
 
@@ -202,7 +206,7 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
     downloadCalendar: async (reservationId: string, fileName: string) => {
       const res = await fetch(
         `${baseUrl.replace(/\/$/, '')}/reservations/${encodeURIComponent(reservationId)}/calendar.ics`,
-        { headers: await authHeaders() },
+        { headers: { ...campusHeader(), ...(await authHeaders()) } },
       );
       if (!res.ok) throw new ApiError(res.status, 'INTERNAL', 'Couldn’t make the calendar file.');
       const url = URL.createObjectURL(await res.blob());

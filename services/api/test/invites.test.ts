@@ -53,7 +53,7 @@ describe('invite links', () => {
     expect(url.endsWith(`/i/${token}`)).toBe(true);
     const items = (await t.db.doc.send(new ScanCommand({ TableName: t.db.table }))).Items ?? [];
     expect(JSON.stringify(items)).not.toContain(token);
-    expect(items.some((i) => i.PK === `INVITE#${hashInviteToken(token)}`)).toBe(true);
+    expect(items.some((i) => i.PK === `T#umass#INVITE#${hashInviteToken(token)}`)).toBe(true);
   });
 
   it('the token never reaches the logs (preview, join, calendar)', async () => {

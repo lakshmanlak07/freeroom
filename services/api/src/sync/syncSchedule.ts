@@ -8,14 +8,12 @@ import { PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import {
   SLOT_MS,
   addDays,
-  campusDay,
-  campusDayStart,
   coveringSlots,
   enumerateSlots,
   findAlternatives,
-  formatCampus,
   type ClassEvent,
 } from '@freeroom/domain';
+import { campusDay, campusDayStart, formatCampus } from '../tenantTime';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { getCatalog, upsertCatalog } from '../data/catalog';
 import { mapLimit, queryAll, type Db } from '../data/db';
