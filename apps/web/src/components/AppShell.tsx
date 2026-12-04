@@ -17,6 +17,8 @@ import { NotificationBell, useNotifications } from '@/pages/NotificationsPage';
 import { useConfig, useFeature } from '@/config';
 import { useTenant } from '@/lib/tenant';
 import { PreviewBanner } from './PreviewBanner';
+import { DeleteAccountButton } from './DeleteAccount';
+import { LegalLinks } from './LegalLinks';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from './ErrorBoundary';
 import { GuidedTour } from './GuidedTour';
@@ -135,6 +137,8 @@ export function AppShell() {
             >
               <LogOut className="size-4" aria-hidden /> Sign out
             </button>
+            <DeleteAccountButton onRail />
+            <LegalLinks onRail />
           </div>
         )}
       </aside>
@@ -168,6 +172,8 @@ export function AppShell() {
               >
                 <LogOut className="size-4" aria-hidden /> Sign out ({me.displayAlias})
               </button>
+              <DeleteAccountButton />
+              <LegalLinks />
             </section>
           )}
         </main>

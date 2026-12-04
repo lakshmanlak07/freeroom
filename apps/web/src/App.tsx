@@ -19,10 +19,20 @@ import { RoomPage } from './pages/RoomPage';
 import { SearchPage } from './pages/SearchPage';
 import { NotFoundPage } from './pages/SimplePages';
 import { CampusPage } from './pages/CampusPage';
+import { PrivacyPage, SupportPage, TermsPage } from './pages/LegalPages';
 import { RequireCampus } from './components/RequireCampus';
+import { useConfig } from './config';
+
+/** Demo controls exist only on demo deployments; production shows Not Found. */
+function DemoOnly() {
+  return useConfig().demoMode ? <DemoPage /> : <NotFoundPage />;
+}
 
 export const router = createBrowserRouter([
   { path: '/campus', element: <CampusPage />, errorElement: <RouteError /> },
+  { path: '/privacy', element: <PrivacyPage />, errorElement: <RouteError /> },
+  { path: '/terms', element: <TermsPage />, errorElement: <RouteError /> },
+  { path: '/support', element: <SupportPage />, errorElement: <RouteError /> },
   {
     path: '/welcome',
     element: (
@@ -82,7 +92,7 @@ export const router = createBrowserRouter([
       { path: 'me', element: <MyReservationsPage /> },
       { path: 'me/reservations', element: <Navigate to="/me" replace /> },
       { path: 'notifications', element: <NotificationsPage /> },
-      { path: 'demo', element: <DemoPage /> },
+      { path: 'demo', element: <DemoOnly /> }, // demo deployments only; 404 elsewhere
       { path: '*', element: <NotFoundPage /> },
     ],
   },

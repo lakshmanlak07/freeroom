@@ -46,3 +46,15 @@ async function boot() {
 }
 
 void boot();
+
+// Offline fallback page (public/sw.js). Production web only: not in dev (MSW owns the worker
+// there) and not in the native shell, which bundles the app and has no service worker.
+if (
+  import.meta.env.PROD &&
+  'serviceWorker' in navigator &&
+  !(window as { Capacitor?: unknown }).Capacitor
+) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+  });
+}

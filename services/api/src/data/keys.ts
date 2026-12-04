@@ -47,6 +47,11 @@ export const keys = {
     PK: `${t()}IDEMP#${userId}#${key}`,
     SK: 'IDEMP',
   }),
+  /** Pointer to an idempotency record, kept in the user's partition (account deletion). */
+  idempotencyRef: (userId: string, key: string) => ({
+    PK: `${t()}USER#${userId}`,
+    SK: `IDEMPREF#${key}`,
+  }),
   /** Generic per-user rate-limit counter (TTL'd): bucket = 'route' | 'invite', window = minute/hour. */
   rate: (id: string, bucket: string, window: string) => ({
     PK: `${t()}USER#${id}`,

@@ -160,8 +160,9 @@ export class Web extends Construct {
   routeApi(httpApi: HttpApi, originVerify: string): string {
     const strip = new CfFunction(this, 'ApiPrefixStrip', {
       code: FunctionCode.fromInline(
-        // Also tells the API its public origin (invite links); overwrites anything a client sent.
-        String.raw`function handler(e){var r=e.request;r.uri=r.uri.replace(/^\/api/,'')||'/';r.headers['x-freeroom-origin']={value:'https://'+r.headers.host.value};return r;}`,
+        // Also tells the API its public origin (invite links) and the viewer host (FreeRoom Global
+        // picks the campus from it); both overwrite anything a client sent, so neither is spoofable.
+        String.raw`function handler(e){var r=e.request;r.uri=r.uri.replace(/^\/api/,'')||'/';r.headers['x-freeroom-origin']={value:'https://'+r.headers.host.value};r.headers['x-forwarded-host']={value:r.headers.host.value};return r;}`,
       ),
     });
     this.distribution.addBehavior(

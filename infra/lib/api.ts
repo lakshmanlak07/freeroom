@@ -8,7 +8,7 @@ import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { Construct } from 'constructs';
 import type { Auth } from './auth';
 import type { Data } from './data';
-import { READ, WRITE, apiFn, devOrigins, grantTable, type Stage } from './fn';
+import { NATIVE_APP_ORIGINS, READ, WRITE, apiFn, devOrigins, grantTable, type Stage } from './fn';
 
 /** Every partition-key family the main API touches (see services/api/src/data/keys.ts). */
 export const API_KEYS = [
@@ -120,9 +120,9 @@ export class Api extends Construct {
     data.originVerify.grantRead(this.revealFn);
 
     // The SPA reaches the API same-origin through CloudFront (/api/*), so CORS is only for the
-    // local Vite dev server against the dev stage. (Listing the CloudFront origin here would
-    // also create a CloudFront ↔ API dependency cycle.)
-    const corsOrigins = devOrigins(stage);
+    // local Vite dev server against the dev stage and for the native apps (FreeRoom Global).
+    // (Listing the CloudFront origin here would also create a CloudFront ↔ API dependency cycle.)
+    const corsOrigins = [...devOrigins(stage), ...NATIVE_APP_ORIGINS];
     this.httpApi = new HttpApi(this, 'Http', {
       apiName: `freeroom-${stage}`,
       corsPreflight: corsOrigins.length
@@ -135,7 +135,13 @@ export class Api extends Construct {
               CorsHttpMethod.DELETE,
               CorsHttpMethod.OPTIONS,
             ],
-            allowHeaders: ['authorization', 'content-type', 'idempotency-key', 'x-correlation-id'],
+            allowHeaders: [
+              'authorization',
+              'content-type',
+              'idempotency-key',
+              'x-correlation-id',
+              'x-freeroom-tenant', // the campus the native app's user picked
+            ],
             exposeHeaders: ['x-correlation-id'],
             maxAge: Duration.hours(1),
           }

@@ -138,6 +138,8 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
         throw e;
       }
     },
+    /** App Store 5.1.1(v): erase my FreeRoom data (the caller then deletes the Cognito user). */
+    deleteAccount: () => request('DELETE', '/me', AnyObject, { body: { confirm: 'DELETE' } }),
     register: (body: RegisterRequest) =>
       request('POST', '/register', RegisterResponseSchema, { body }),
 

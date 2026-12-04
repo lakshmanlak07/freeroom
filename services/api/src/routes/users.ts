@@ -19,6 +19,7 @@ import {
   updateProfile,
   type UserProfile,
 } from '../data/users';
+import { deleteAccount } from '../data/deleteAccount';
 import { AppError, parse } from '../errors';
 
 const need = <T>(v: T | undefined, what: string): T => {
@@ -70,6 +71,20 @@ export function registerRoutes(ctx: Ctx) {
       shareChannel: body.shareChannel,
     };
     return c.json(out, 201);
+  });
+
+  /**
+   * In-app account deletion (App Store Guideline 5.1.1(v)). Body `{ confirm: "DELETE" }` so a
+   * stray request can't erase an account. The client then deletes the Cognito user itself.
+   */
+  r.delete('/me', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { confirm?: unknown } | null;
+    if (body?.confirm !== 'DELETE') {
+      throw new AppError('VALIDATION_ERROR', 'Send { "confirm": "DELETE" } to delete the account');
+    }
+    const report = await deleteAccount(ctx.db, c.get('sub'), ctx.now());
+    c.get('log').info('account.deleted', { ...report });
+    return c.json({ deleted: true as const });
   });
 
   /** Option 2 (PRD §7): roles are assigned by admins only; ADMIN is never assignable via API. */

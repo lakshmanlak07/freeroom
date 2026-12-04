@@ -26,6 +26,7 @@ describe('keys.ts: every partition key is tenant-scoped', () => {
     keys.quota('u').PK,
     keys.nlRate('u', 'm').PK,
     keys.idempotency('u', 'k').PK,
+    keys.idempotencyRef('u', 'k').PK,
     keys.rate('u', 'b', 'w').PK,
     keys.invite('h').PK,
     keys.inviteLink('x').PK,

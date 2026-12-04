@@ -130,7 +130,9 @@ const PREVIEW_ALLOWED = (method: string, path: string) =>
   (method === 'DELETE' && path === '/me') ||
   (method === 'POST' && path === '/me/notifications/read');
 const ALLOWED_UNREGISTERED = (method: string, path: string) =>
-  (method === 'POST' && path === '/register') || (method === 'GET' && path === '/me');
+  (method === 'POST' && path === '/register') ||
+  (method === 'GET' && path === '/me') ||
+  (method === 'DELETE' && path === '/me'); // signed up but never registered: still deletable
 
 export function createApp(deps: AppDeps) {
   if (process.env.STAGE === 'prod' && (deps.devAuth || deps.mock25live || deps.demo)) {

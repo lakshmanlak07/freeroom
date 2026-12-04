@@ -90,7 +90,7 @@ export function CampusPage() {
 
   return (
     <div className="grid min-h-dvh md:grid-cols-[1.1fr_1fr]">
-      <BrandPanel>
+      <BrandPanel footer="One app for every campus">
         <h1 className="text-4xl leading-tight font-bold md:text-5xl">Find your campus.</h1>
         <p className="mt-4 text-lg text-white/90">
           FreeRoom shows every free classroom at your university, from its own class schedule.
