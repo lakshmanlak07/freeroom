@@ -106,6 +106,8 @@ export interface MockReservation {
   createdAt: string;
   cutoffAt: string;
   confirmedAt: string | null;
+  checkedInAt?: string | null;
+  runningLate?: boolean;
 }
 
 export const USERS: Record<string, MeResponse> = {

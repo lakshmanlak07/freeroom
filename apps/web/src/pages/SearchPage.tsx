@@ -1,11 +1,12 @@
 import type { Equipment, RoomSearchQuery } from '@freeroom/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { RotateCcw, SearchX, SlidersHorizontal, TriangleAlert } from 'lucide-react';
+import { RotateCcw, SearchX, SlidersHorizontal, Star, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useAuth } from '@/auth/AuthProvider';
 import { EmptyState, Skeleton } from '@/components/EmptyState';
 import { EQUIPMENT } from '@/components/Equipment';
+import { useFavourites } from '@/components/FavouriteButton';
 import { RoomCard } from '@/components/RoomCard';
 import { PeopleInput } from '@/components/PeopleInput';
 import { SearchChips, filtersToParams } from '@/components/SearchChips';
@@ -79,12 +80,16 @@ export function SearchPage() {
   });
 
   const q = get('q').trim().toLowerCase();
+  const favourites = useFavourites();
+  const favOnly = get('fav') === '1'; // device-only list, so this filter never reaches the API
   const results = useMemo(
     () =>
       (rooms.data?.rooms ?? []).filter(
-        (r) => !q || `${r.name} ${r.buildingName} ${r.buildingId}`.toLowerCase().includes(q),
+        (r) =>
+          (!favOnly || favourites.includes(r.roomId)) &&
+          (!q || `${r.name} ${r.buildingName} ${r.buildingId}`.toLowerCase().includes(q)),
       ),
-    [rooms.data, q],
+    [rooms.data, q, favOnly, favourites],
   );
   const META = ['q', 'nl', 'asked', 'src'];
   const filtersActive = [...sp.keys()].some((k) => !META.includes(k));
@@ -292,13 +297,22 @@ export function SearchPage() {
           </fieldset>
         </form>
 
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <p className="text-sm text-muted" aria-live="polite">
             {rooms.isLoading
               ? 'Loading rooms…'
               : `${results.length} room${results.length === 1 ? '' : 's'}`}
             {rooms.isFetching && !rooms.isLoading && ' · refreshing'}
           </p>
+          <Button
+            variant={favOnly ? 'default' : 'outline'}
+            size="sm"
+            className="ml-auto"
+            aria-pressed={favOnly}
+            onClick={() => set({ fav: favOnly ? null : '1' })}
+          >
+            <Star className={cn('size-4', favOnly && 'fill-current')} aria-hidden /> Favourites
+          </Button>
           {filtersActive && (
             <Button
               variant="ghost"
@@ -348,7 +362,11 @@ export function SearchPage() {
           <EmptyState
             icon={SearchX}
             title="No rooms match"
-            body="Try fewer equipment filters, a smaller capacity, or a different time."
+            body={
+              favOnly
+                ? 'None of your favourite rooms match. Tap the star on a room to add it.'
+                : 'Try fewer equipment filters, a smaller capacity, or a different time.'
+            }
             action={
               filtersActive || q ? (
                 <Button variant="outline" onClick={() => setSp({}, { replace: true })}>

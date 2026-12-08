@@ -2,18 +2,25 @@ import {
   DEFAULT_ROLE_LIMITS,
   addDays,
   can,
+  canCheckIn,
   canConfirm,
+  canEndEarly,
+  canExtend,
+  canRunLate,
   cutoffAt,
+  findClassConflicts,
   initialStatusOnCreate,
   transitionReservation,
   validateReservationRequest,
   type ClassEvent,
   type Interval,
+  type Result,
 } from '@freeroom/domain';
 import { campusDayStart, campusDaysOf } from '../tenantTime';
 import { currentTenant } from '../tenantContext';
 import {
   CreateReservationRequestSchema,
+  ExtendReservationRequestSchema,
   MyReservationsQuerySchema,
   type AlternativeRoom,
   type MyReservationsResponse,
@@ -23,10 +30,16 @@ import { Hono } from 'hono';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Ctx, Env } from '../app';
 import {
+  attendeeIdsOf,
   cancelReservation,
+  checkIn,
+  classDetails,
   confirmReservation,
   createReservation,
+  endEarly,
+  extendReservation,
   getIdempotent,
+  runLate,
   getReservation,
   listReservationEvents,
   listUserReservations,
@@ -298,5 +311,89 @@ export function reservationRoutes(ctx: Ctx) {
     return c.json(body);
   });
 
+  if (ctx.features?.checkIn) checkInRoutes(r, ctx, limits, load, detail);
   return r;
+}
+
+/**
+ * Check-in, running late, end early, extend (feature flag `features.checkIn`). Each write is one
+ * conditional transaction; extend re-checks classes (BR-1) and takes slot locks (BR-8).
+ */
+function checkInRoutes(
+  r: Hono<Env>,
+  ctx: Ctx,
+  limits: NonNullable<Ctx['limits']>,
+  load: (id: string) => Promise<ReservationRecord>,
+  detail: (rec: ReservationRecord, viewerId: string) => Promise<unknown>,
+) {
+  const view = (x: ReservationRecord) => ({
+    status: x.status,
+    start: new Date(x.start),
+    end: new Date(x.end),
+    checkedInAt: x.checkedInAt ?? null,
+  });
+  const guard = (v: Result) => {
+    if (!v.ok) throw new AppError(v.code, v.code, v.details);
+  };
+  const ownerOnly = (rec: ReservationRecord, userId: string) => {
+    if (rec.ownerId !== userId) throw new AppError('FORBIDDEN', 'Only the owner can do this');
+  };
+  const changed = () => new AppError('INVALID_TRANSITION', 'Reservation changed; reload');
+
+  /** The owner, or anyone who joined through an invite, can check the group in. */
+  r.post('/reservations/:id/check-in', async (c) => {
+    const user = c.get('user');
+    const rec = await load(c.req.param('id'));
+    if (
+      rec.ownerId !== user.userId &&
+      !(await attendeeIdsOf(ctx.db, rec.id)).includes(user.userId)
+    ) {
+      throw new AppError('FORBIDDEN', 'Only the owner or an invited attendee can check in');
+    }
+    const now = ctx.now();
+    guard(canCheckIn(view(rec), now));
+    if (!(await checkIn(ctx.db, rec, user.userId, now))) throw changed();
+    return c.json((await detail(await load(rec.id), user.userId)) as object);
+  });
+
+  r.post('/reservations/:id/running-late', async (c) => {
+    const user = c.get('user');
+    const rec = await load(c.req.param('id'));
+    ownerOnly(rec, user.userId);
+    const now = ctx.now();
+    guard(canRunLate(view(rec), now));
+    if (!(await runLate(ctx.db, rec, now))) throw changed();
+    return c.json((await detail(await load(rec.id), user.userId)) as object);
+  });
+
+  r.post('/reservations/:id/end-early', async (c) => {
+    const user = c.get('user');
+    const rec = await load(c.req.param('id'));
+    ownerOnly(rec, user.userId);
+    const now = ctx.now();
+    guard(canEndEarly(view(rec), now));
+    if (!(await endEarly(ctx.db, rec, now))) throw changed();
+    return c.json((await detail(await load(rec.id), user.userId)) as object);
+  });
+
+  r.post('/reservations/:id/extend', async (c) => {
+    const user = c.get('user');
+    const rec = await load(c.req.param('id'));
+    ownerOnly(rec, user.userId);
+    const body = parse(ExtendReservationRequestSchema, await c.req.json().catch(() => null));
+    const newEnd = new Date(body.end);
+    const now = ctx.now();
+    guard(canExtend(view(rec), newEnd, now, limits[user.role].maxDurationMinutes));
+    // BR-1 at write time: fresh classes for the added time, exactly like creating.
+    const added = { start: new Date(rec.end), end: newEnd };
+    const classes = await freshClasses(ctx, rec.roomId, added, now, c.get('log'));
+    const conflicts = findClassConflicts({ ...added, roomId: rec.roomId }, classes);
+    if (conflicts.length) {
+      throw new AppError('CLASS_CONFLICT', 'A class is scheduled in this room', {
+        classes: conflicts.map(classDetails),
+      });
+    }
+    if (!(await extendReservation(ctx.db, rec, newEnd, now))) throw changed();
+    return c.json((await detail(await load(rec.id), user.userId)) as object);
+  });
 }

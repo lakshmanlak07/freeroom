@@ -134,6 +134,10 @@ export const keys = {
     get sweepClaim() {
       return `${t()}SWEEP#CLAIM`;
     },
+    /** CONFIRMED reservations nobody has checked in to yet; due at start + grace (checkin.ts). */
+    get sweepNoShow() {
+      return `${t()}SWEEP#NOSHOW`;
+    },
     sk: (dueIso: string, id: string) => `${dueIso}#${id}`,
     /** Upper bound for "due at or before now". */
     dueBy: (nowIso: string) => `${nowIso}#￿`,

@@ -24,6 +24,7 @@ import {
   getReservation,
   jitter,
   attendeeIdsOf,
+  noShowIndex,
   quotaRemove,
   reasonCodes,
   type ReservationRecord,
@@ -294,10 +295,12 @@ export async function approveClaim(
               TableName: db.table,
               Key: keys.reservation(res.id),
               UpdateExpression:
-                'SET ownerId = :req, GSI2PK = :reqPk, #s = :conf, confirmedAt = :confAt, version = version + :one REMOVE GSI4PK, GSI4SK',
+                'SET ownerId = :req, GSI2PK = :reqPk, #s = :conf, confirmedAt = :confAt, version = version + :one, GSI4PK = :np, GSI4SK = :ns',
               ...resCond,
               ExpressionAttributeValues: {
                 ...resVals,
+                ':np': noShowIndex(res).GSI4PK,
+                ':ns': noShowIndex(res).GSI4SK,
                 ':req': claim.requesterId,
                 ':reqPk': keys.gsi2.userPk(claim.requesterId),
                 ':conf': 'CONFIRMED',

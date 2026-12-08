@@ -53,6 +53,8 @@ function detail(r: MockReservation, viewer: string, now: Date): ReservationDetai
     confirmedAt: r.confirmedAt,
     createdAt: r.createdAt,
     releaseReason: null,
+    checkedInAt: r.checkedInAt ?? null,
+    ...(r.runningLate ? { runningLate: true } : {}),
   };
 }
 

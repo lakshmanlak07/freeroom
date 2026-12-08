@@ -4,8 +4,13 @@ import {
   campusDay,
   campusLocalToUtc,
   canApproveClaim,
+  canCheckIn,
   canConfirm,
+  canEndEarly,
+  canExtend,
+  canRunLate,
   cutoffAt,
+  earlyEnd,
 } from '@freeroom/domain';
 import type {
   ApproveMode,
@@ -134,6 +139,58 @@ export const handlersP6 = [
       releaseReason: null,
     });
   }),
+
+  // Check-in (features.checkIn): the same domain rules as the API; no class re-check in mock mode.
+  ...(['check-in', 'running-late', 'end-early', 'extend'] as const).map((action) =>
+    http.post(`*/reservations/:id/${action}`, async ({ request, params }) => {
+      await delay(250);
+      const r = db.reservations.find((x) => x.id === params.id);
+      if (!r) return err(404, 'NOT_FOUND', 'Reservation not found');
+      if (r.ownerId !== userOf(request)) return err(403, 'FORBIDDEN', 'Only the owner can do this');
+      const now = new Date();
+      const live = {
+        status: r.status,
+        start: new Date(r.start),
+        end: new Date(r.end),
+        checkedInAt: r.checkedInAt ?? null,
+      };
+      const newEnd =
+        action === 'extend' ? new Date(((await request.json()) as { end: string }).end) : now;
+      const v =
+        action === 'check-in'
+          ? canCheckIn(live, now)
+          : action === 'running-late'
+            ? canRunLate(live, now)
+            : action === 'end-early'
+              ? canEndEarly(live, now)
+              : canExtend(live, newEnd, now, 180);
+      if (!v.ok) return err(409, v.code, v.code);
+      if (action === 'extend') {
+        const taken = db.reservations.some(
+          (x) =>
+            x !== r &&
+            x.roomId === r.roomId &&
+            (x.status === 'CONFIRMED' || x.status === 'PENDING_CONFIRMATION') &&
+            x.start < newEnd.toISOString() &&
+            r.end < x.end,
+        );
+        if (taken) return err(409, 'SLOT_TAKEN', 'That time is already reserved');
+        r.end = newEnd.toISOString();
+      } else if (action === 'check-in') r.checkedInAt = now.toISOString();
+      else if (action === 'running-late') r.runningLate = true;
+      else {
+        r.end = earlyEnd(now).toISOString();
+        r.status = 'COMPLETED';
+      }
+      return HttpResponse.json({
+        ...r,
+        ownerAlias: alias(r.ownerId),
+        isMine: true,
+        claimable: false,
+        releaseReason: null,
+      });
+    }),
+  ),
 
   http.delete('*/reservations/:id', async ({ request, params }) => {
     await delay(250);

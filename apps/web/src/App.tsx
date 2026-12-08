@@ -10,6 +10,9 @@ import { NotificationsPage } from './pages/NotificationsPage';
 const MapPage = lazy(() => import('./pages/MapPage'));
 // Group invites: public page (works signed out), loaded only when someone opens a link.
 const InvitePage = lazy(() => import('./pages/InvitePage'));
+// Door display and printable poster: public, opened on a tablet or printed, so loaded on demand.
+const DoorPage = lazy(() => import('./pages/DoorPage'));
+const PosterPage = lazy(() => import('./pages/DoorPage').then((m) => ({ default: m.PosterPage })));
 import { RequireAuth } from './auth/AuthProvider';
 import { AppShell } from './components/AppShell';
 import { RouteError } from './components/ErrorBoundary';
@@ -69,6 +72,22 @@ export const router = createBrowserRouter([
     ),
     errorElement: <RouteError />,
   },
+  ...(
+    [
+      ['/door/:roomId', DoorPage],
+      ['/poster/:roomId', PosterPage],
+    ] as const
+  ).map(([path, Page]) => ({
+    path,
+    element: (
+      <RequireCampus>
+        <Suspense fallback={<Skeleton className="m-6 h-96" />}>
+          <Page />
+        </Suspense>
+      </RequireCampus>
+    ),
+    errorElement: <RouteError />,
+  })),
   {
     element: (
       <RequireCampus>

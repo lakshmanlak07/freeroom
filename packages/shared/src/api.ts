@@ -203,12 +203,17 @@ export const ReservationDetailSchema = ReservationItemSchema.omit({ kind: true }
   confirmedAt: IsoDateTime.nullable(),
   createdAt: IsoDateTime,
   releaseReason: ReleaseReasonSchema.nullable(),
+  /** Check-in (features.checkIn): when someone checked in, and whether "running late" was used. */
+  checkedInAt: IsoDateTime.nullable().optional(),
+  runningLate: z.boolean().optional(),
 });
 export type ReservationDetail = z.infer<typeof ReservationDetailSchema>;
 
 /** GET /reservations/:id: full detail for owner/claimants/admin, public item for everyone else. */
 export const ReservationResponseSchema = z.union([ReservationDetailSchema, ReservationItemSchema]);
 export type ReservationResponse = z.infer<typeof ReservationResponseSchema>;
+
+export const ExtendReservationRequestSchema = z.object({ end: IsoDateTime });
 
 export const MyReservationsQuerySchema = z.object({
   scope: z.enum(['upcoming', 'past']).default('upcoming'),

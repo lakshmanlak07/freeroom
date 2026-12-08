@@ -1,6 +1,6 @@
-import { DEFAULT_ROLE_LIMITS, campusDayStart, overlaps } from '@freeroom/domain';
+import { DEFAULT_ROLE_LIMITS, campusDayStart, canCheckIn, overlaps } from '@freeroom/domain';
 import type { ReservationItem, RoomStatus } from '@freeroom/shared';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   BookOpen,
@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Clock,
   DoorClosed,
+  DoorOpen,
   Footprints,
   List,
   Rows3,
@@ -24,6 +25,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { ClaimDialog } from '@/components/ClaimDialog';
 import { EmptyState, Skeleton } from '@/components/EmptyState';
 import { EquipmentList } from '@/components/Equipment';
+import { FavouriteButton } from '@/components/FavouriteButton';
 import { ReserveSheet } from '@/components/ReserveSheet';
 import { StatusChip } from '@/components/StatusChip';
 import { TextView, Timeline } from '@/components/Timeline';
@@ -74,9 +76,54 @@ function liveStatus(
   };
 }
 
+/** The door QR lands here: if I hold this room now (or in 10 minutes), offer one-tap check-in. */
+function CheckInBanner({ roomId, now }: { roomId: string; now: Date }) {
+  const { api } = useAuth();
+  const qc = useQueryClient();
+  const mine = useQuery({
+    queryKey: ['myReservations', 'upcoming'],
+    queryFn: () => api.myReservations('upcoming'),
+  });
+  const r = mine.data?.reservations.find(
+    (x) =>
+      x.roomId === roomId &&
+      canCheckIn(
+        {
+          status: x.status,
+          start: new Date(x.start),
+          end: new Date(x.end),
+          checkedInAt: x.checkedInAt ?? null,
+        },
+        now,
+      ).ok,
+  );
+  const checkIn = useMutation({
+    mutationFn: (id: string) => api.checkIn(id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['myReservations'] }),
+  });
+  if (!r) return null;
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-free bg-free-50 p-4 text-free-ink"
+    >
+      <p className="font-semibold">You have this room. Check in so it isn’t released.</p>
+      <Button onClick={() => checkIn.mutate(r.id)} disabled={checkIn.isPending}>
+        <DoorOpen className="size-4" aria-hidden /> Check in
+      </Button>
+      {checkIn.isError && (
+        <p role="alert" className="w-full text-sm text-amber-ink">
+          Couldn’t check in. Try again from My Reservations.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function RoomPage() {
   const { roomId = '' } = useParams();
   const directions = useFeature('directions');
+  const checkInOn = useFeature('checkIn');
   const canReserve = useCanReserve(); // BR-12: browse-only on PREVIEW campuses
   const { api, me } = useAuth();
   const qc = useQueryClient();
@@ -180,6 +227,11 @@ export function RoomPage() {
               <h1 className="text-3xl font-bold md:text-4xl">{room.data.name}</h1>
               <p className="text-white/90">{room.data.buildingName}</p>
             </div>
+            <FavouriteButton
+              roomId={room.data.roomId}
+              roomName={room.data.name}
+              className="bg-white/15 [&_svg:not(.fill-gold)]:text-white"
+            />
           </div>
         ) : (
           <Skeleton className="mt-3 h-12 w-64 bg-white/20" />
@@ -187,6 +239,7 @@ export function RoomPage() {
       </section>
 
       <div className="space-y-5 px-4 py-6 md:px-8">
+        {checkInOn && <CheckInBanner roomId={roomId} now={now} />}
         {room.data && (
           <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface p-4 shadow-card">
             {day === today && schedule.data && <StatusChip {...liveStatus(items, now, to)} />}
@@ -194,6 +247,20 @@ export function RoomPage() {
               <Users className="size-4" aria-hidden /> {room.data.capacity} seats
             </span>
             <EquipmentList items={room.data.equipment} labels />
+            <span className="flex gap-3 text-sm sm:ml-auto">
+              <Link
+                className="font-semibold text-brown-ink underline"
+                to={`/door/${encodeURIComponent(roomId)}`}
+              >
+                Door display
+              </Link>
+              <Link
+                className="font-semibold text-brown-ink underline"
+                to={`/poster/${encodeURIComponent(roomId)}`}
+              >
+                Print poster
+              </Link>
+            </span>
           </div>
         )}
 

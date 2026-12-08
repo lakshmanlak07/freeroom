@@ -90,6 +90,13 @@ function template(e: Item): Template | null {
           body: 'It was not confirmed before the 4-hour cutoff, so the room was freed.',
         };
       }
+      if (e.reason === 'NO_SHOW') {
+        return {
+          type: 'reservation.auto_released',
+          title: 'Reservation released',
+          body: 'Nobody checked in after the start time, so the room was freed for others.',
+        };
+      }
       if (e.reason === 'CLASS_CONFLICT') {
         const cls = (data.class ?? {}) as { name?: string };
         const alternatives = (data.alternatives ?? []) as AlternativeRoom[];

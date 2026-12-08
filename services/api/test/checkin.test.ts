@@ -1,0 +1,191 @@
+/**
+ * Check-in, no-show release, running late, end early, extend (features.checkIn) against DynamoDB
+ * Local. Every response goes through assertNoPII (helpers.req). Clock starts Mon 2026-11-16 12:00Z.
+ */
+import { randomUUID } from 'node:crypto';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { getCatalog } from '../src/data/catalog';
+import { getLocks } from '../src/data/schedule';
+import { putUser } from '../src/data/users';
+import { sweep } from '../src/sweeper';
+import { setupTestApp } from './helpers';
+
+const NOW = new Date('2026-11-16T12:00:00Z');
+const at = (hm: string) => `2026-11-16T${hm}:00.000Z`;
+type T = Awaited<ReturnType<typeof setupTestApp>>;
+let t: T;
+let rooms: string[];
+
+let n = 0;
+async function newUser() {
+  const userId = `c${++n}-${randomUUID().slice(0, 8)}`;
+  await putUser(t.db, { userId, role: 'STUDENT', displayAlias: `Checker ${n}`, status: 'ACTIVE' });
+  return userId;
+}
+/** A fresh room per test, so tests never share slots. */
+const room = () => rooms.pop()!;
+const setClock = (hm: string) => (t.clock.now = new Date(at(hm)));
+const post = (user: string, id: string, action: string, body?: unknown) =>
+  t.req(user, 'POST', `/reservations/${id}/${action}`, body);
+const lockOwners = async (roomId: string, hms: string[]) => {
+  const locks = await getLocks(
+    t.db,
+    hms.map((hm) => ({ roomId, slotIso: at(hm) })),
+  );
+  return hms.map((hm) => (locks.get(`${roomId}|${at(hm)}`)?.resId as string | undefined) ?? null);
+};
+
+beforeAll(async () => {
+  t = await setupTestApp({ now: NOW, deps: { features: { checkIn: true } } });
+  rooms = (await getCatalog(t.db, NOW.getTime())).rooms.map((r) => r.roomId);
+});
+
+describe('check-in', () => {
+  it('opens 10 min before start, works once, owner or attendee only', async () => {
+    setClock('12:00');
+    const [owner, other] = [await newUser(), await newUser()];
+    const r = await t.reserve(owner, room(), at('13:00'), at('14:00'));
+    expect(r.body).toMatchObject({ status: 'CONFIRMED', checkedInAt: null });
+
+    expect((await post(owner, r.body.id, 'check-in')).body.error.code).toBe('TOO_EARLY');
+    setClock('12:50');
+    expect((await post(other, r.body.id, 'check-in')).status).toBe(403);
+    const ok = await post(owner, r.body.id, 'check-in');
+    expect(ok.status).toBe(200);
+    expect(ok.body.checkedInAt).toBe(at('12:50'));
+    expect((await post(owner, r.body.id, 'check-in')).body.error.code).toBe('INVALID_TRANSITION');
+
+    const events = await t.req(owner, 'GET', `/reservations/${r.body.id}/events`);
+    expect(events.body.events.map((e: { type: string }) => e.type)).toContain('CHECKED_IN');
+  });
+
+  it('routes do not exist while the flag is off', async () => {
+    const off = await setupTestApp({ now: NOW, sync: false });
+    const res = await off.req('student1', 'POST', `/reservations/${randomUUID()}/check-in`);
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('no-show release', () => {
+  it('releases at start + 15 min only when nobody checked in, and frees the slots', async () => {
+    setClock('12:00');
+    const [ghost, present, walkUp] = [await newUser(), await newUser(), await newUser()];
+    const [roomA, roomB] = [room(), room()];
+    const a = await t.reserve(ghost, roomA, at('13:00'), at('14:00'));
+    const b = await t.reserve(present, roomB, at('13:00'), at('14:00'));
+    setClock('13:01');
+    expect((await post(present, b.body.id, 'check-in')).status).toBe(200);
+
+    setClock('13:14');
+    expect((await sweep(t.db, t.clock.now, { noShow: true })).noShows).toBe(0);
+    // Flag off (the default): the sweeper never touches confirmed reservations.
+    setClock('13:15');
+    expect(await sweep(t.db, t.clock.now)).toEqual({
+      released: 0,
+      expired: 0,
+      failed: 0,
+      errors: [],
+    });
+    expect((await sweep(t.db, t.clock.now, { noShow: true })).noShows).toBe(1);
+    expect((await sweep(t.db, t.clock.now, { noShow: true })).noShows).toBe(0); // idempotent
+
+    expect((await t.req(ghost, 'GET', `/reservations/${a.body.id}`)).body).toMatchObject({
+      status: 'RELEASED',
+      releaseReason: 'NO_SHOW',
+    });
+    expect((await t.req(present, 'GET', `/reservations/${b.body.id}`)).body.status).toBe(
+      'CONFIRMED',
+    );
+    expect(await lockOwners(roomA, ['13:00', '13:30', '13:45'])).toEqual([null, null, null]);
+    expect((await t.reserve(walkUp, roomA, at('13:30'), at('14:00'))).status).toBe(201);
+  });
+
+  it('running late (once, before + 15) moves the release to start + 30 min', async () => {
+    setClock('12:00');
+    const [owner, tooLate] = [await newUser(), await newUser()];
+    const r = await t.reserve(owner, room(), at('13:00'), at('14:00'));
+    const r2 = await t.reserve(tooLate, room(), at('13:00'), at('14:00'));
+    setClock('13:10');
+    expect((await post(owner, r.body.id, 'running-late')).body.runningLate).toBe(true);
+    expect((await post(owner, r.body.id, 'running-late')).body.error.code).toBe(
+      'INVALID_TRANSITION',
+    );
+    setClock('13:15');
+    expect((await post(tooLate, r2.body.id, 'running-late')).body.error.code).toBe('CUTOFF_PASSED');
+    expect((await sweep(t.db, t.clock.now, { noShow: true })).noShows).toBe(1); // r2 only
+    setClock('13:29');
+    expect((await sweep(t.db, t.clock.now, { noShow: true })).noShows).toBe(0);
+    setClock('13:30');
+    expect((await sweep(t.db, t.clock.now, { noShow: true })).noShows).toBe(1);
+  });
+});
+
+describe('end early', () => {
+  it('completes the reservation at the next slot boundary and frees the rest', async () => {
+    setClock('12:00');
+    const [owner, next] = [await newUser(), await newUser()];
+    const roomId = room();
+    const r = await t.reserve(owner, roomId, at('13:00'), at('14:00'));
+    expect((await post(owner, r.body.id, 'end-early')).body.error.code).toBe('TOO_EARLY');
+    setClock('13:20');
+    expect((await post(next, r.body.id, 'end-early')).status).toBe(403);
+    const done = await post(owner, r.body.id, 'end-early');
+    expect(done.body).toMatchObject({ status: 'COMPLETED', end: at('13:30') });
+    expect(await lockOwners(roomId, ['13:00', '13:15', '13:30', '13:45'])).toEqual([
+      r.body.id,
+      r.body.id,
+      null,
+      null,
+    ]);
+    expect((await t.reserve(next, roomId, at('13:30'), at('14:00'))).status).toBe(201);
+    // Quota freed: the owner (limit 2) can hold two new reservations.
+    expect((await t.reserve(owner, room(), at('15:00'), at('16:00'))).status).toBe(201);
+    expect((await t.reserve(owner, room(), at('16:00'), at('17:00'))).status).toBe(201);
+  });
+});
+
+describe('extend', () => {
+  it('takes locks for the added slots; BR-8 and BR-1 still hold; role limit applies', async () => {
+    setClock('12:00');
+    const [owner, neighbour] = [await newUser(), await newUser()];
+    const roomId = room();
+    const r = await t.reserve(owner, roomId, at('15:00'), at('16:00'));
+    await t.reserve(neighbour, roomId, at('16:30'), at('17:00'));
+
+    expect((await post(neighbour, r.body.id, 'extend', { end: at('16:30') })).status).toBe(403);
+    expect((await post(owner, r.body.id, 'extend', { end: at('16:10') })).body.error.code).toBe(
+      'INVALID_SLOT_BOUNDARY',
+    );
+    const ok = await post(owner, r.body.id, 'extend', { end: at('16:30') });
+    expect(ok.body).toMatchObject({ status: 'CONFIRMED', end: at('16:30') });
+    expect(await lockOwners(roomId, ['16:00', '16:15'])).toEqual([r.body.id, r.body.id]);
+
+    // BR-8: the neighbour's slots are never taken.
+    const taken = await post(owner, r.body.id, 'extend', { end: at('17:00') });
+    expect(taken.body.error.code).toBe('SLOT_TAKEN');
+    expect((await t.req(owner, 'GET', `/reservations/${r.body.id}`)).body.end).toBe(at('16:30'));
+
+    expect((await post(owner, r.body.id, 'extend', { end: at('18:15') })).body.error.code).toBe(
+      'DURATION_EXCEEDED',
+    );
+  });
+
+  it('BR-1: never extends over a class', async () => {
+    setClock('12:00');
+    const owner = await newUser();
+    const roomId = room();
+    const r = await t.reserve(owner, roomId, at('15:00'), at('16:00'));
+    const cls = await t.req('admin1', 'POST', '/demo/inject-class', {
+      roomId,
+      start: at('16:15'),
+      end: at('17:15'),
+      name: 'CS 187 Lecture',
+    });
+    expect(cls.status).toBe(201);
+    const res = await post(owner, r.body.id, 'extend', { end: at('16:30') });
+    expect(res.body.error.code).toBe('CLASS_CONFLICT');
+    expect(await lockOwners(roomId, ['16:00'])).toEqual([null]);
+    // Up to the class is fine.
+    expect((await post(owner, r.body.id, 'extend', { end: at('16:15') })).status).toBe(200);
+  });
+});

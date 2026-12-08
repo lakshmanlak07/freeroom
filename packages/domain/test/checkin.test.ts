@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import {
+  canCheckIn,
+  canEndEarly,
+  canExtend,
+  canRunLate,
+  earlyEnd,
+  shouldReleaseNoShow,
+} from '../src/checkin';
+
+const MIN = 60_000;
+const start = new Date('2026-11-20T19:00:00Z');
+const end = new Date('2026-11-20T20:00:00Z');
+const at = (min: number) => new Date(start.getTime() + min * MIN);
+const res = { status: 'CONFIRMED' as const, start, end, checkedInAt: null };
+const code = (r: { ok: boolean; code?: string }) => (r.ok ? 'ok' : r.code);
+
+describe('check-in window = [start − 10 min, end)', () => {
+  it('opens 10 minutes before start and closes at end', () => {
+    expect(code(canCheckIn(res, at(-11)))).toBe('TOO_EARLY');
+    expect(code(canCheckIn(res, at(-10)))).toBe('ok');
+    expect(code(canCheckIn(res, at(59)))).toBe('ok');
+    expect(code(canCheckIn(res, at(60)))).toBe('IN_PAST');
+  });
+  it('needs a confirmed reservation that is not checked in yet', () => {
+    expect(code(canCheckIn({ ...res, status: 'PENDING_CONFIRMATION' }, at(0)))).toBe(
+      'INVALID_TRANSITION',
+    );
+    expect(code(canCheckIn({ ...res, checkedInAt: at(0).toISOString() }, at(1)))).toBe(
+      'INVALID_TRANSITION',
+    );
+  });
+});
+
+describe('no-show release', () => {
+  it('releases at start + 15 min, never earlier, never when checked in', () => {
+    expect(shouldReleaseNoShow(res, at(14))).toBe(false);
+    expect(shouldReleaseNoShow(res, at(15))).toBe(true);
+    expect(shouldReleaseNoShow({ ...res, checkedInAt: at(2).toISOString() }, at(30))).toBe(false);
+    expect(shouldReleaseNoShow({ ...res, status: 'CANCELLED' }, at(30))).toBe(false);
+  });
+  it('running late moves the release to start + 30 min, and must be asked before + 15', () => {
+    expect(shouldReleaseNoShow(res, at(29), true)).toBe(false);
+    expect(shouldReleaseNoShow(res, at(30), true)).toBe(true);
+    expect(code(canRunLate(res, at(14)))).toBe('ok');
+    expect(code(canRunLate(res, at(15)))).toBe('CUTOFF_PASSED');
+  });
+});
+
+describe('end early', () => {
+  it('rounds up to the next slot boundary', () => {
+    expect(earlyEnd(at(1))).toEqual(at(15));
+    expect(earlyEnd(at(15))).toEqual(at(15));
+  });
+  it('only while in progress and when a slot is given back', () => {
+    expect(code(canEndEarly(res, at(0)))).toBe('TOO_EARLY');
+    expect(code(canEndEarly(res, at(20)))).toBe('ok');
+    expect(code(canEndEarly(res, at(46)))).toBe('IN_PAST'); // would end at :60 anyway
+  });
+});
+
+describe('extend', () => {
+  it('needs a later slot-aligned end within the role limit', () => {
+    expect(code(canExtend(res, at(90), at(30), 120))).toBe('ok');
+    expect(code(canExtend(res, at(60), at(30), 120))).toBe('INVALID_SLOT_BOUNDARY');
+    expect(code(canExtend(res, at(70), at(30), 120))).toBe('INVALID_SLOT_BOUNDARY');
+    expect(code(canExtend(res, at(135), at(30), 120))).toBe('DURATION_EXCEEDED');
+    expect(code(canExtend(res, at(90), at(60), 120))).toBe('IN_PAST');
+  });
+});

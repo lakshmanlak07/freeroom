@@ -1,19 +1,32 @@
 /** F6: My Reservations — upcoming/past, confirm (BR-6 window), cancel, claims in/out, history. */
 import * as Dialog from '@radix-ui/react-dialog';
-import { canConfirm, confirmWindowOpensAt, cutoffAt } from '@freeroom/domain';
+import {
+  canCheckIn,
+  canConfirm,
+  canEndEarly,
+  canRunLate,
+  checkInOpensAt,
+  confirmWindowOpensAt,
+  cutoffAt,
+  noShowAt,
+} from '@freeroom/domain';
 import type { Claim, MyReservation, ReservationDetail } from '@freeroom/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarX,
   CheckCircle2,
+  CircleStop,
   Clock,
+  DoorOpen,
   Footprints,
   History,
   Inbox,
   LogOut,
   Mail,
   Phone,
+  Plus,
   Send,
+  Timer,
   UsersRound,
   X,
 } from 'lucide-react';
@@ -185,6 +198,32 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
   });
   const active = r.status === 'PENDING_CONFIRMATION' || r.status === 'CONFIRMED';
 
+  // Check-in, running late, +30 min, end now (features.checkIn). The server re-checks everything.
+  const checkInOn = useFeature('checkIn') && r.status === 'CONFIRMED';
+  const end = new Date(r.end);
+  const live = { status: r.status, start, end, checkedInAt: r.checkedInAt ?? null };
+  const near = now >= checkInOpensAt(start) && now < end;
+  const releaseAt = noShowAt(start, r.runningLate);
+  const action = (fn: () => Promise<unknown>, done: string, failed: string) => ({
+    mutationFn: fn,
+    onSuccess: () => (void haptic('success'), toast({ tone: 'success', title: done }), refresh()),
+    onError: (e: unknown) => toast({ tone: 'error', title: failed, body: explain(e) }),
+  });
+  const checkIn = useMutation(action(() => api.checkIn(r.id), 'Checked in', 'Couldn’t check in'));
+  const late = useMutation(
+    action(() => api.runningLate(r.id), 'We’ll hold the room a little longer', 'Couldn’t do that'),
+  );
+  const endNow = useMutation(
+    action(() => api.endEarly(r.id), 'Ended. The room is free for others', 'Couldn’t end early'),
+  );
+  const extend = useMutation(
+    action(
+      () => api.extendReservation(r.id, new Date(end.getTime() + 30 * 60_000).toISOString()),
+      'Extended by 30 minutes',
+      'Couldn’t extend',
+    ),
+  );
+
   return (
     <li className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface p-4 shadow-card">
       <div className="min-w-[16rem] flex-1">
@@ -222,6 +261,12 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
               : now < cutoff
                 ? `Confirm by ${fmtTime(cutoff)} — ${fmtDuration(cutoff.getTime() - now.getTime())} left`
                 : 'Cutoff passed — releasing automatically'}
+          </p>
+        )}
+        {checkInOn && !attendee && !r.checkedInAt && near && now < releaseAt && (
+          <p className="mt-1 flex items-center gap-1.5 text-xs text-amber-ink tabular">
+            <Clock className="size-3.5" aria-hidden />
+            Check in by {fmtTime(releaseAt)} or the room is released for others
           </p>
         )}
       </div>
@@ -283,6 +328,47 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
             }
           >
             <CheckCircle2 className="size-4" aria-hidden /> Confirm
+          </Button>
+        )}
+        {checkInOn && r.checkedInAt && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-free-50 px-2.5 py-1 text-xs font-semibold text-free-ink">
+            <CheckCircle2 className="size-3.5" aria-hidden /> Checked in
+          </span>
+        )}
+        {checkInOn && canCheckIn(live, now).ok && (
+          <Button size="sm" onClick={() => checkIn.mutate()} disabled={checkIn.isPending}>
+            <DoorOpen className="size-4" aria-hidden /> Check in
+          </Button>
+        )}
+        {checkInOn && !attendee && near && !r.runningLate && canRunLate(live, now).ok && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => late.mutate()}
+            disabled={late.isPending}
+          >
+            <Timer className="size-4" aria-hidden /> Running late
+          </Button>
+        )}
+        {checkInOn && !attendee && near && (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label="Extend by 30 minutes"
+            onClick={() => extend.mutate()}
+            disabled={extend.isPending}
+          >
+            <Plus className="size-4" aria-hidden /> 30 min
+          </Button>
+        )}
+        {checkInOn && !attendee && canEndEarly(live, now).ok && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => endNow.mutate()}
+            disabled={endNow.isPending}
+          >
+            <CircleStop className="size-4" aria-hidden /> End now
           </Button>
         )}
         {active &&

@@ -2,6 +2,7 @@ export * from './result';
 export * from './time';
 export * from './classConflict';
 export * from './cutoff';
+export * from './checkin';
 export * from './stateMachines';
 export * from './permissions';
 export * from './validation';

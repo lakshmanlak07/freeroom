@@ -54,6 +54,7 @@ export async function lambdaDeps(surface: Surface): Promise<AppDeps> {
     features: {
       directions: process.env.FEATURE_DIRECTIONS === 'true',
       invites: process.env.FEATURE_INVITES === 'true',
+      checkIn: process.env.FEATURE_CHECKIN === 'true',
     },
     ...(process.env.FEATURE_DIRECTIONS === 'true' && { router: awsRouter() }),
   };

@@ -47,6 +47,8 @@ export function reservationDetail(
     confirmedAt: rec.confirmedAt,
     createdAt: rec.createdAt,
     releaseReason: rec.releaseReason,
+    checkedInAt: rec.checkedInAt ?? null,
+    ...(rec.runningLate ? { runningLate: true } : {}),
   };
 }
 

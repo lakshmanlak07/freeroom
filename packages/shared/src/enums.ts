@@ -13,7 +13,7 @@ export const ReservationStatusSchema = z.enum([
 ]);
 export type ReservationStatus = z.infer<typeof ReservationStatusSchema>;
 
-export const ReleaseReasonSchema = z.enum(['UNCONFIRMED', 'CLASS_CONFLICT', 'ADMIN']);
+export const ReleaseReasonSchema = z.enum(['UNCONFIRMED', 'CLASS_CONFLICT', 'ADMIN', 'NO_SHOW']);
 export type ReleaseReason = z.infer<typeof ReleaseReasonSchema>;
 
 export const ClaimStatusSchema = z.enum(['PENDING', 'APPROVED', 'DENIED', 'EXPIRED', 'WITHDRAWN']);
@@ -38,6 +38,11 @@ export const ReservationEventTypeSchema = z.enum([
   'CONFLICTED',
   'ATTENDEE_JOINED',
   'ATTENDEE_LEFT',
+  // Check-in (feature flag `features.checkIn`)
+  'CHECKED_IN',
+  'RUNNING_LATE',
+  'ENDED_EARLY',
+  'EXTENDED',
 ]);
 export type ReservationEventType = z.infer<typeof ReservationEventTypeSchema>;
 

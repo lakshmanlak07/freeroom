@@ -64,8 +64,8 @@ const poller = createStreamPoller(db, endpoint, (records) => onChange({ db, log 
 poller.start(1000);
 const sweeper = setInterval(
   () =>
-    sweep(db, new Date()).then(
-      (r) => (r.released || r.expired) && log.info('sweep', r),
+    sweep(db, new Date(), { noShow: true }).then(
+      (r) => (r.released || r.expired || r.noShows) && log.info('sweep', r),
       (e) => log.error('sweep.failed', { error: e }),
     ),
   60_000,
@@ -87,7 +87,7 @@ const app = createApp({
   mock25live: true,
   demo: true,
   // Both new features on locally; directions use an offline straight-line walker (no AWS).
-  features: { directions: true, invites: true },
+  features: { directions: true, invites: true, checkIn: true },
   router: straightLineRouter(),
 });
 serve({ fetch: app.fetch, port }, () =>

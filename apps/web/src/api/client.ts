@@ -148,6 +148,21 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
       request('POST', `/reservations/${encodeURIComponent(id)}/confirm`, ReservationDetailSchema),
     cancelReservation: (id: string) =>
       request('DELETE', `/reservations/${encodeURIComponent(id)}`, ReservationDetailSchema),
+    // ---- Check-in (features.checkIn)
+    checkIn: (id: string) =>
+      request('POST', `/reservations/${encodeURIComponent(id)}/check-in`, ReservationDetailSchema),
+    runningLate: (id: string) =>
+      request(
+        'POST',
+        `/reservations/${encodeURIComponent(id)}/running-late`,
+        ReservationDetailSchema,
+      ),
+    endEarly: (id: string) =>
+      request('POST', `/reservations/${encodeURIComponent(id)}/end-early`, ReservationDetailSchema),
+    extendReservation: (id: string, end: string) =>
+      request('POST', `/reservations/${encodeURIComponent(id)}/extend`, ReservationDetailSchema, {
+        body: { end },
+      }),
     reservationEvents: (id: string) =>
       request(
         'GET',

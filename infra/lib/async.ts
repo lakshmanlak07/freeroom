@@ -24,7 +24,7 @@ export class Async extends Construct {
   constructor(
     scope: Construct,
     id: string,
-    props: { stage: Stage; data: Data; demoReset?: boolean },
+    props: { stage: Stage; data: Data; demoReset?: boolean; checkIn?: boolean },
   ) {
     super(scope, id);
     const { data, stage } = props;
@@ -34,7 +34,8 @@ export class Async extends Construct {
       stage,
       entry: 'sweeperLambda.ts',
       timeoutSec: 60,
-      environment: env,
+      // features.checkIn: the sweeper also releases no-shows (start + 15 min, nobody checked in).
+      environment: { ...env, FEATURE_CHECKIN: String(!!props.checkIn) },
     });
     grantTable(
       this.sweeperFn,
