@@ -230,6 +230,11 @@ describe('room reports (features.reports)', () => {
     // "Someone is in here" goes stale after an hour; a broken projector stays for the week.
     setClock('13:01');
     expect(await counts()).toEqual({ BROKEN: 1 });
+    // The dedupe lasts as long as the report counts: b cannot add a second BROKEN this week,
+    // but a's stale OCCUPIED can be sent again.
+    expect((await send(b, 'BROKEN')).body.error.code).toBe('RATE_LIMITED');
+    expect((await send(a, 'OCCUPIED')).status).toBe(201);
+    expect(await counts()).toEqual({ OCCUPIED: 1, BROKEN: 1 });
   });
 
   it('routes do not exist while the flag is off', async () => {

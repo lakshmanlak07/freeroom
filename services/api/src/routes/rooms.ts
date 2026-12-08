@@ -25,7 +25,7 @@ import { PutCommand } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'node:crypto';
 import { queryAll, ttlFrom } from '../data/db';
 import { keys } from '../data/keys';
-import { getUsers, takeNlSearchToken, takeRateToken } from '../data/users';
+import { getUsers, takeNlSearchToken, takeOnce, takeRateToken } from '../data/users';
 import { metric } from '../metrics';
 import { understand } from '../nlsearch';
 import { AppError, parse } from '../errors';
@@ -169,7 +169,8 @@ export function roomRoutes(ctx: Ctx) {
 
     /**
      * Anonymous by design: the stored report holds the kind and the time, nothing about who sent
-     * it. The per-user counters only stop one person from inflating the numbers (TTL 2h).
+     * it. A per-user marker stops one person from being counted twice: it lasts exactly as long
+     * as the report counts (rolling window), then expires.
      */
     r.post('/rooms/:roomId/reports', async (c) => {
       const user = c.get('user');
@@ -179,7 +180,7 @@ export function roomRoutes(ctx: Ctx) {
       const now = ctx.now();
       if (
         !(await takeRateToken(ctx.db, user.userId, 'report', now, REPORTS_PER_HOUR, 'hour')) ||
-        !(await takeRateToken(ctx.db, user.userId, `report#${roomId}#${kind}`, now, 1, 'hour'))
+        !(await takeOnce(ctx.db, user.userId, `report#${roomId}#${kind}`, now, WINDOW_MS[kind]))
       ) {
         throw new AppError('RATE_LIMITED', 'You already reported this. Thanks!');
       }
