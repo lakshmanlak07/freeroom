@@ -43,6 +43,7 @@ export class Observability extends Construct {
       stage: Stage;
       alarmEmail?: string;
       dlq: Queue;
+      syncDlq: Queue;
       httpApi: HttpApi;
       fns: IFunction[];
       waf?: { webAclName: string };
@@ -133,6 +134,12 @@ export class Observability extends Construct {
       'StreamDlqNotEmpty',
       'onChange stream records failed and landed in the DLQ.',
       props.dlq.metricApproximateNumberOfMessagesVisible({ period, statistic: 'Maximum' }),
+      0,
+    );
+    alarm(
+      'SyncDlqNotEmpty',
+      'A campus schedule sync failed 3 times in a row and landed in the DLQ.',
+      props.syncDlq.metricApproximateNumberOfMessagesVisible({ period, statistic: 'Maximum' }),
       0,
     );
 

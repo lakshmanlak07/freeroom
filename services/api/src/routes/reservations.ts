@@ -11,6 +11,7 @@ import {
   type Interval,
 } from '@freeroom/domain';
 import { campusDayStart, campusDaysOf } from '../tenantTime';
+import { currentTenant } from '../tenantContext';
 import {
   CreateReservationRequestSchema,
   MyReservationsQuerySchema,
@@ -72,7 +73,7 @@ async function freshClasses(
     try {
       await withTimeout(
         syncSchedule(
-          { db: ctx.db, source: ctx.source, now, log },
+          { db: ctx.db, source: await ctx.sourceFor(currentTenant()), now, log },
           {
             roomIds: [roomId],
             from: campusDayStart(days[0]!),

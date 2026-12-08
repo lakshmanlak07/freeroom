@@ -22,9 +22,6 @@ export const API_KEYS = [
   'SYNC#*',
   'SWEEP#*',
   'MOCK25LIVE',
-  // No tenant (FreeRoom Global): the tenant directory and the campus waitlist.
-  'TENANTS',
-  'CAMPUSREQ',
 ];
 
 /** Regions a `us.` cross-region inference profile routes to (AWS-defined; see DEPLOY.md). */
@@ -86,6 +83,10 @@ export class Api extends Construct {
       // INVITE#<sha256> items exist only with group invites on.
       [...API_KEYS, ...(props.features?.invites ? ['INVITE#*'] : [])],
     );
+    // Partitions that belong to no tenant: the directory is read-only here, the campus waitlist
+    // only counts requests and lists them for admins.
+    grantTable(this.apiFn, data.table, ['GetItem', 'Query'], ['TENANTS']);
+    grantTable(this.apiFn, data.table, ['UpdateItem', 'Query'], ['CAMPUSREQ']);
     // Walking directions: one action on the AWS-provided routing provider, nothing else.
     if (props.features?.directions) {
       this.apiFn.addToRolePolicy(

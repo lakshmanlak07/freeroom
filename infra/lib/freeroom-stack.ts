@@ -74,6 +74,7 @@ export class FreeRoomStack extends Stack {
       stage,
       alarmEmail: props.alarmEmail,
       dlq: async.dlq,
+      syncDlq: async.syncDlq,
       httpApi: api.httpApi,
       fns: [
         api.apiFn,

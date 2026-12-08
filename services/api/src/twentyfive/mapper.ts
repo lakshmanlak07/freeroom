@@ -90,7 +90,7 @@ export function mapSpace(raw: RawSpace): SourceRoom | null {
     name: raw.formal_name ?? raw.space_name,
     capacity: raw.max_capacity,
     equipment,
-    twentyFiveLiveId: raw.space_id,
+    sourceId: String(raw.space_id),
   };
 }
 

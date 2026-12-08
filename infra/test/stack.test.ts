@@ -184,16 +184,34 @@ describe('Api', () => {
 });
 
 describe('Async', () => {
-  it('schedules sweeper every minute and sync 10-min daytime / hourly overnight (campus time)', () => {
+  it('schedules sweeper every minute and one sync tick every 10 minutes', () => {
     dev.hasResourceProperties('AWS::Scheduler::Schedule', { ScheduleExpression: 'rate(1 minute)' });
     dev.hasResourceProperties('AWS::Scheduler::Schedule', {
-      ScheduleExpression: 'cron(0/10 6-22 * * ? *)',
-      ScheduleExpressionTimezone: 'America/New_York',
+      ScheduleExpression: 'cron(0/10 * * * ? *)',
     });
-    dev.hasResourceProperties('AWS::Scheduler::Schedule', {
-      ScheduleExpression: 'cron(0 23,0-5 * * ? *)',
-      ScheduleExpressionTimezone: 'America/New_York',
+  });
+
+  it('sync fan-out: FIFO queue with a DLQ, one campus per invocation, partial batch failures', () => {
+    dev.hasResourceProperties('AWS::SQS::Queue', {
+      FifoQueue: true,
+      RedrivePolicy: Match.objectLike({ maxReceiveCount: 3 }),
     });
+    dev.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
+      BatchSize: 1,
+      FunctionResponseTypes: ['ReportBatchItemFailures'],
+    });
+  });
+
+  it('only the sync role reads connector secrets, and only under its stage prefix (BR-14)', () => {
+    const readers = policies(dev).filter((p) =>
+      JSON.stringify(p.Properties.PolicyDocument).includes('connector/*'),
+    );
+    expect(readers.map((p) => p.Properties.Roles[0]!.Ref)).toEqual([
+      expect.stringMatching(/^AsyncSyncFnServiceRole/),
+    ]);
+    expect(JSON.stringify(readers[0]!.Properties.PolicyDocument)).toContain(
+      'secret:freeroom/dev/connector/*',
+    );
   });
 
   it('stream consumer: batch 10, 2 retries, bisect, SQS DLQ, EVT# INSERT filter', () => {

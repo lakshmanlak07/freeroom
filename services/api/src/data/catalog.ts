@@ -4,7 +4,7 @@ import type { SourceBuilding, SourceRoom } from '../twentyfive/source';
 import { queryAll, type Db, type Item } from './db';
 import { keys, tenantPrefix } from './keys';
 
-export type CatalogRoom = Room & { twentyFiveLiveId: number };
+export type CatalogRoom = Room & { sourceId: string };
 export interface Catalog {
   buildings: SourceBuilding[];
   rooms: CatalogRoom[];
@@ -44,7 +44,7 @@ export async function upsertCatalog(db: Db, buildings: SourceBuilding[], rooms: 
         equipment: r.equipment,
         lat: b.lat,
         lng: b.lng,
-        twentyFiveLiveId: r.twentyFiveLiveId,
+        sourceId: r.sourceId,
       };
       return [
         {
@@ -95,7 +95,8 @@ export async function loadCatalog(db: Db): Promise<Catalog> {
       equipment: i.equipment as CatalogRoom['equipment'],
       lat: i.lat as number,
       lng: i.lng as number,
-      twentyFiveLiveId: i.twentyFiveLiveId as number,
+      // Items written before FreeRoom Global carry the 25Live space id as `twentyFiveLiveId`.
+      sourceId: String(i.sourceId ?? i.twentyFiveLiveId),
     }));
   return { buildings, rooms };
 }

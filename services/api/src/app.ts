@@ -42,6 +42,12 @@ export type Surface = 'all' | 'main' | 'privileged';
 export interface AppDeps {
   db: Db;
   source: ScheduleSource;
+  /**
+   * FreeRoom Global: the connector of a given tenant, for the on-demand refresh at write time.
+   * Defaults to `source` (single-campus mode). May reject: the caller then falls back to the
+   * cached schedule and fails closed when that is too old (BR-1).
+   */
+  sourceFor?: (tenantId: string) => Promise<ScheduleSource>;
   now?: () => Date;
   logger?: Logger;
   /** Cognito ID-token verification (aws-jwt-verify). */
@@ -80,6 +86,7 @@ export interface AppDeps {
 
 export interface Ctx extends AppDeps {
   tenants: (id: string) => Promise<TenantConfig | null>;
+  sourceFor: (tenantId: string) => Promise<ScheduleSource>;
   now: () => Date;
   logger: Logger;
   refreshTimeoutMs: number;
@@ -144,6 +151,7 @@ export function createApp(deps: AppDeps) {
     logger: deps.logger ?? createLogger({ service: 'api' }),
     refreshTimeoutMs: deps.refreshTimeoutMs ?? 2000,
     tenants: deps.tenants ?? tenantCache(deps.db),
+    sourceFor: deps.sourceFor ?? (async () => deps.source),
   };
   const surface = deps.surface ?? 'all';
   const app = new Hono<Env>();

@@ -191,6 +191,17 @@ export function mockReservations(from: Date, to: Date): RawReservation[] {
 
 export class MockSource implements ScheduleSource {
   readonly name = 'mock';
+  // Seeded demo data, never real classes: a mock campus cannot pass the Class Data Gate.
+  readonly capabilities = {
+    classes: 'none',
+    roomMetadata: true,
+    incremental: false,
+    minPollMinutes: 10,
+  } as const;
+
+  async healthCheck() {
+    return { ok: true, detail: 'seeded demo data' };
+  }
   constructor(
     private readonly opts: {
       /** false = only injected classes (deterministic tests). */
@@ -211,7 +222,7 @@ export class MockSource implements ScheduleSource {
 
   async listEvents(roomIds: readonly string[], from: Date, to: Date): Promise<ClassEvent[]> {
     const rooms = await this.listRooms();
-    const bySpace = new Map(rooms.map((r) => [r.twentyFiveLiveId, r.roomId]));
+    const bySpace = new Map(rooms.map((r) => [Number(r.sourceId), r.roomId]));
     const raw = [
       ...(this.opts.generateClasses === false ? [] : mockReservations(from, to)),
       ...((await this.opts.loadInjected?.()) ?? []),

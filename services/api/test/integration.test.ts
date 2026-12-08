@@ -355,6 +355,8 @@ describe('fail closed when 25Live is unreachable (PRD §8.1)', () => {
     const mock = new MockSource({ generateClasses: false });
     const down: ScheduleSource = {
       name: 'down',
+      capabilities: mock.capabilities,
+      healthCheck: async () => ({ ok: false }),
       listBuildings: () => mock.listBuildings(),
       listRooms: () => mock.listRooms(),
       listEvents: async () => {

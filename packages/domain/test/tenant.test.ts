@@ -112,3 +112,20 @@ describe('BR-5 amended: tenant-scoped University IDs', () => {
   it('SSO-only tenants collect no ID', () =>
     expect(isValidTenantUniversityId(null, '35484558')).toBe(false));
 });
+
+describe('dueForSync', () => {
+  it('every tick by day, hourly overnight, in the campus zone', async () => {
+    const { dueForSync } = await import('../src/tenant');
+    const t = (iso: string) => new Date(iso);
+    // 14:20 in New York (UTC-5 in December) is daytime.
+    expect(dueForSync('America/New_York', t('2026-12-08T19:20:00Z'))).toBe(true);
+    // 02:20 in New York: overnight, not the first tick of the hour.
+    expect(dueForSync('America/New_York', t('2026-12-08T07:20:00Z'))).toBe(false);
+    expect(dueForSync('America/New_York', t('2026-12-08T07:00:00Z'))).toBe(true);
+    // The same instant is mid-afternoon in Sydney.
+    expect(dueForSync('Australia/Sydney', t('2026-12-08T07:20:00Z'))).toBe(true);
+    // Half-hour zones: 02:50 in Kolkata is overnight, 03:00 is the hourly tick.
+    expect(dueForSync('Asia/Kolkata', t('2026-12-08T21:20:00Z'))).toBe(false);
+    expect(dueForSync('Asia/Kolkata', t('2026-12-08T21:30:00Z'))).toBe(true);
+  });
+});

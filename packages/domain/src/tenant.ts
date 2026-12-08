@@ -105,3 +105,19 @@ export function isValidTenantUniversityId(pattern: string | null, universityId: 
   if (pattern === null) return false;
   return new RegExp(pattern).test(universityId.trim());
 }
+
+/**
+ * Sync cadence per campus (PRD §8.1, in the campus's own zone): every tick 06:00–22:59, and only
+ * the first tick of the hour overnight. `now` is the 10-minute scheduler tick.
+ */
+export function dueForSync(timeZone: string, now: Date): boolean {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const num = (type: string) => Number(parts.find((p) => p.type === type)!.value);
+  const hour = num('hour');
+  return (hour >= 6 && hour <= 22) || num('minute') < 10;
+}
