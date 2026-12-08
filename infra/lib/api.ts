@@ -22,6 +22,9 @@ export const API_KEYS = [
   'SYNC#*',
   'SWEEP#*',
   'MOCK25LIVE',
+  // No tenant (FreeRoom Global): the tenant directory and the campus waitlist.
+  'TENANTS',
+  'CAMPUSREQ',
 ];
 
 /** Regions a `us.` cross-region inference profile routes to (AWS-defined; see DEPLOY.md). */

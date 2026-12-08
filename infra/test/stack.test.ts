@@ -73,7 +73,11 @@ describe('IAM', () => {
             a,
           ),
         );
-        if (data.length) expect(JSON.stringify(s.Condition)).toContain('dynamodb:LeadingKeys');
+        if (data.length) {
+          expect(JSON.stringify(s.Condition)).toContain('dynamodb:LeadingKeys');
+          // BR-11: keys.ts writes `T#{tenant}#…` partitions, so every grant must match them.
+          expect(JSON.stringify(s.Condition)).toContain('T#*#');
+        }
       }
     }
   });

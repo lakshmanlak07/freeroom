@@ -41,7 +41,7 @@ export class Async extends Construct {
       ['SWEEP#*', 'RES#*', 'ROOM#*', 'USER#*'],
     );
     // ScheduleStalenessMinutes: read the latest sync runs.
-    grantTable(this.sweeperFn, data.table, ['Query'], ['SYNC#*']);
+    grantTable(this.sweeperFn, data.table, ['Query'], ['SYNC#*', 'TENANTS']);
 
     this.syncFn = apiFn(this, 'SyncFn', {
       stage,
@@ -57,7 +57,7 @@ export class Async extends Construct {
       this.syncFn,
       data.table,
       [...READ, ...WRITE],
-      ['ROOM#*', 'BLDG#*', 'CATALOG', 'SYNC#*', 'RES#*', 'USER#*', 'MOCK25LIVE'],
+      ['ROOM#*', 'BLDG#*', 'CATALOG', 'SYNC#*', 'RES#*', 'USER#*', 'MOCK25LIVE', 'TENANTS'],
     );
     data.twentyFiveLive.grantRead(this.syncFn);
 

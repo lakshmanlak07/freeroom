@@ -77,6 +77,13 @@ export const READ = ['GetItem', 'BatchGetItem', 'Query', 'ConditionCheckItem'];
 export const WRITE = ['PutItem', 'UpdateItem', 'DeleteItem', 'BatchWriteItem'];
 
 /**
+ * FreeRoom Global BR-11: keys.ts prefixes every tenant partition with `T#{tenant}#`, so a grant on
+ * `ROOM#*` must also match `T#umass#ROOM#*`. The unprefixed form stays for global partitions and
+ * for v1 items until the UMass migration is verified.
+ */
+const tenantScoped = (key: string) => [key, `T#*#${key}`];
+
+/**
  * Least-privilege table access: only the listed actions, only on items/index partitions whose
  * partition key matches one of `leadingKeys` (dynamodb:LeadingKeys).
  */
@@ -90,7 +97,9 @@ export function grantTable(
     new PolicyStatement({
       actions: actions.map((a) => `dynamodb:${a}`),
       resources: [table.tableArn, `${table.tableArn}/index/*`],
-      conditions: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': leadingKeys } },
+      conditions: {
+        'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': leadingKeys.flatMap(tenantScoped) },
+      },
     }),
   );
 }
