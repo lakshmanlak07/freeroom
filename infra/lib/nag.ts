@@ -47,6 +47,16 @@ export function suppressNag(stack: Stack) {
       );
   }
 
+  // ---- Connector credentials (BR-14): one secret per campus, named by tenant id.
+  const stage = stack.stackName.endsWith('prod') ? 'prod' : 'dev';
+  ack(
+    'Async/SyncFn/ServiceRole/DefaultPolicy',
+    IAM5(
+      `arn:<AWS::Partition>:secretsmanager:${region}:${account}:secret:freeroom/${stage}/connector/*`,
+    ),
+    'The sync function reads the connector secret of whichever campus it is syncing. Campuses are added at run time, so the grant is the freeroom/<stage>/connector/ prefix. Only the sync role has it; the API roles have no Secrets Manager access to this prefix.',
+  );
+
   // ---- CDK-managed asset deployment (S3 → site bucket + CloudFront invalidation).
   for (const child of stack.node.children) {
     if (!child.node.id.startsWith('Custom::CDKBucketDeployment')) continue;

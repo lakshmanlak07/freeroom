@@ -1,12 +1,15 @@
 import { ACTIVE_RESERVATION_STATUSES, addDays, overlaps } from '@freeroom/domain';
 import { campusDay, campusDayStart, campusDaysOf } from '../tenantTime';
 import {
+  CreateRoomReportRequestSchema,
   NaturalSearchRequestSchema,
   RoomSearchQuerySchema,
   ScheduleQuerySchema,
   type BuildingsResponse,
   type NaturalSearchResponse,
   type RoomSearchQuery,
+  type RoomReportKind,
+  type RoomReportsResponse,
   type RoomSearchResponse,
   type ScheduleResponse,
 } from '@freeroom/shared';
@@ -18,7 +21,11 @@ const NL_PER_MINUTE = 10;
 import { getCatalog } from '../data/catalog';
 import { asInterval, listRoomReservations } from '../data/reservations';
 import { getRoomDay } from '../data/schedule';
-import { getUsers, takeNlSearchToken } from '../data/users';
+import { PutCommand } from '@aws-sdk/lib-dynamodb';
+import { randomUUID } from 'node:crypto';
+import { queryAll, ttlFrom } from '../data/db';
+import { keys } from '../data/keys';
+import { getUsers, takeNlSearchToken, takeRateToken } from '../data/users';
 import { metric } from '../metrics';
 import { understand } from '../nlsearch';
 import { AppError, parse } from '../errors';
@@ -58,6 +65,10 @@ async function searchRooms(ctx: Ctx, q: RoomSearchQuery) {
   if (until) results = results.filter((x) => isFreeDuring(x.b, { start: t, end: until }));
 
   const freeMs = (x: (typeof results)[number]) => (x.freeUntil ? Date.parse(x.freeUntil) : 0);
+  if (q.minFreeMinutes) {
+    const need = q.minFreeMinutes * 60_000;
+    results = results.filter((x) => x.status === 'FREE' && freeMs(x) - t.getTime() >= need);
+  }
   const sorters = {
     soonestFree: (a: (typeof results)[number], b: (typeof results)[number]) =>
       Number(a.status !== 'FREE') - Number(b.status !== 'FREE') ||
@@ -140,6 +151,80 @@ export function roomRoutes(ctx: Ctx) {
     if (!room) throw new AppError('NOT_FOUND', 'Room not found');
     return c.json(publicRoom(room));
   });
+
+  if (ctx.features?.reports) {
+    /** How long a report counts: "someone is in here" goes stale fast, a broken projector doesn't. */
+    const WINDOW_MS: Record<RoomReportKind, number> = {
+      OCCUPIED: 3_600_000,
+      LOCKED: 3_600_000,
+      BROKEN: 7 * 86_400_000,
+      DIRTY: 86_400_000,
+    };
+    const REPORTS_PER_HOUR = 6;
+    const knownRoom = async (roomId: string) => {
+      const rooms = (await getCatalog(ctx.db, ctx.now().getTime())).rooms;
+      if (!rooms.some((x) => x.roomId === roomId))
+        throw new AppError('NOT_FOUND', 'Room not found');
+    };
+
+    /**
+     * Anonymous by design: the stored report holds the kind and the time, nothing about who sent
+     * it. The per-user counters only stop one person from inflating the numbers (TTL 2h).
+     */
+    r.post('/rooms/:roomId/reports', async (c) => {
+      const user = c.get('user');
+      const roomId = c.req.param('roomId');
+      const { kind } = parse(CreateRoomReportRequestSchema, await c.req.json().catch(() => null));
+      await knownRoom(roomId);
+      const now = ctx.now();
+      if (
+        !(await takeRateToken(ctx.db, user.userId, 'report', now, REPORTS_PER_HOUR, 'hour')) ||
+        !(await takeRateToken(ctx.db, user.userId, `report#${roomId}#${kind}`, now, 1, 'hour'))
+      ) {
+        throw new AppError('RATE_LIMITED', 'You already reported this. Thanks!');
+      }
+      await ctx.db.doc.send(
+        new PutCommand({
+          TableName: ctx.db.table,
+          Item: {
+            ...keys.roomReport(roomId, now.toISOString(), randomUUID()),
+            kind,
+            at: now.toISOString(),
+            ttl: ttlFrom(now, 7),
+          },
+        }),
+      );
+      return c.json({ ok: true }, 201);
+    });
+
+    r.get('/rooms/:roomId/reports', async (c) => {
+      const roomId = c.req.param('roomId');
+      await knownRoom(roomId);
+      const now = ctx.now();
+      const items = await queryAll(ctx.db, {
+        KeyConditionExpression: 'PK = :p AND SK >= :from',
+        ExpressionAttributeValues: {
+          ':p': keys.roomReportsPk(roomId),
+          ':from': new Date(now.getTime() - 7 * 86_400_000).toISOString(),
+        },
+      });
+      const byKind = new Map<RoomReportKind, { count: number; lastAt: string }>();
+      for (const i of items) {
+        const kind = i.kind as RoomReportKind;
+        const at = i.at as string;
+        if (!(kind in WINDOW_MS) || now.getTime() - Date.parse(at) > WINDOW_MS[kind]) continue;
+        const cur = byKind.get(kind);
+        byKind.set(kind, {
+          count: (cur?.count ?? 0) + 1,
+          lastAt: cur && cur.lastAt > at ? cur.lastAt : at,
+        });
+      }
+      const body: RoomReportsResponse = {
+        reports: [...byKind].map(([kind, v]) => ({ kind, ...v })),
+      };
+      return c.json(body);
+    });
+  }
 
   r.get('/rooms/:roomId/schedule', async (c) => {
     const q = parse(ScheduleQuerySchema, c.req.query());

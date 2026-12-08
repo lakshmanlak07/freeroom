@@ -196,7 +196,7 @@ export class Web extends Construct {
     /** Prod landing "Try the live demo" target (the dev site). */
     demoUrl?: string;
     /** Feature flags read by the SPA. */
-    features: { directions: boolean; invites: boolean; checkIn: boolean };
+    features: { directions: boolean; invites: boolean; checkIn: boolean; reports: boolean };
   }) {
     const site = existsSync(join(WEB_DIST, 'index.html'))
       ? Source.asset(WEB_DIST)

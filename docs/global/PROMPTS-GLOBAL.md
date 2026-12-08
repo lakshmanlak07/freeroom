@@ -8,6 +8,17 @@ green (tests, typecheck, lint) and with a commit, as CLAUDE.md requires.
 
 ---
 
+## Status (2026-12-08): Prompt 9 and 11 backlog features are built
+
+- **Prompt 9 is built**: connector contract (`capabilities`, `healthCheck`, `sourceId`), the
+  conformance suite, SQS FIFO fan-out with a dead-letter queue and alarm, and the generic iCal
+  connector with an SSRF guard (`services/api/src/connectors/`). **TimeEdit is not built**, and the
+  real 25Live connector is unchanged. Prompts 10, 11 and 12 are not started.
+- **11 of the 50 ideas in [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md) are built** (its §0 lists them),
+  behind the `checkIn` and `reports` flags: on in dev, off in prod.
+- A deploy also needs the IAM fix in commit `0946503`: without it DynamoDB calls are denied, because
+  the policies did not match tenant-prefixed keys.
+
 ## Status (2026-12-03): Prompts 1–8 are built
 
 All on branch `claude/freeroom-global-expansion-4e51c3` (PR #1), one commit per prompt, every check

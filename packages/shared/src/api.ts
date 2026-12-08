@@ -125,6 +125,8 @@ export const RoomSearchQuerySchema = z.object({
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .optional(),
+  /** Only rooms that are free at the asked time and stay free at least this long. */
+  minFreeMinutes: z.coerce.number().int().min(15).max(480).optional(),
   sort: z.enum(['soonestFree', 'longestFree', 'capacity', 'distance']).optional(),
 });
 export type RoomSearchQuery = z.infer<typeof RoomSearchQuerySchema>;
@@ -434,3 +436,15 @@ export const InvitePreviewSchema = z.object({
 export type InvitePreview = z.infer<typeof InvitePreviewSchema>;
 
 export type MyReservation = MyReservationsResponse['reservations'][number];
+
+// ---------- Room reports (features.reports): anonymous "really free?" + problem reports ----------
+export const RoomReportKindSchema = z.enum(['OCCUPIED', 'LOCKED', 'BROKEN', 'DIRTY']);
+export type RoomReportKind = z.infer<typeof RoomReportKindSchema>;
+export const CreateRoomReportRequestSchema = z.object({ kind: RoomReportKindSchema });
+/** Counts only. A report never says who made it. */
+export const RoomReportsResponseSchema = z.object({
+  reports: z.array(
+    z.object({ kind: RoomReportKindSchema, count: z.number().int(), lastAt: IsoDateTime }),
+  ),
+});
+export type RoomReportsResponse = z.infer<typeof RoomReportsResponseSchema>;

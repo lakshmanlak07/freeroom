@@ -49,7 +49,7 @@ export class Api extends Construct {
       data: Data;
       auth: Auth;
       nlModelId?: string;
-      features?: { directions?: boolean; invites?: boolean; checkIn?: boolean };
+      features?: { directions?: boolean; invites?: boolean; checkIn?: boolean; reports?: boolean };
     },
   ) {
     super(scope, id);
@@ -67,6 +67,7 @@ export class Api extends Construct {
       FEATURE_DIRECTIONS: String(!!props.features?.directions),
       FEATURE_INVITES: String(!!props.features?.invites),
       FEATURE_CHECKIN: String(!!props.features?.checkIn),
+      FEATURE_REPORTS: String(!!props.features?.reports),
     };
 
     // ---- Main API: everything except /me and contact reveal. Encrypts contact, never decrypts.

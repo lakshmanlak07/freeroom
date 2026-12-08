@@ -64,6 +64,7 @@ export function SearchPage() {
       freeFrom: campusLocalToUtc(`${date}T${from}`).toISOString(),
       freeTo: campusLocalToUtc(`${date}T${to}`).toISOString(),
     }),
+    minFreeMinutes: Number(get('minFree')) || undefined,
     sort: get('sort') || undefined,
   };
 
@@ -203,6 +204,20 @@ export function SearchPage() {
                   {s.label}
                 </option>
               ))}
+            </select>
+          </label>
+          <label className="text-sm font-medium">
+            Free for at least
+            <select
+              className={`${inputClass} mt-1`}
+              value={get('minFree')}
+              onChange={(e) => set({ minFree: e.target.value || null })}
+            >
+              <option value="">Any length</option>
+              <option value="30">30 minutes</option>
+              <option value="60">1 hour</option>
+              <option value="120">2 hours</option>
+              <option value="180">3 hours</option>
             </select>
           </label>
           <div className="flex items-end">

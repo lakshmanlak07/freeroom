@@ -120,7 +120,29 @@ if (mine) {
   });
 }
 
+/** Room reports (features.reports): in-memory, anonymous. */
+const roomReports: { roomId: string; kind: string; at: string }[] = [];
+
 export const handlersP6 = [
+  http.get('*/rooms/:roomId/reports', ({ params }) => {
+    const mine = roomReports.filter((x) => x.roomId === params.roomId);
+    const kinds = [...new Set(mine.map((x) => x.kind))];
+    return HttpResponse.json({
+      reports: kinds.map((kind) => {
+        const of = mine.filter((x) => x.kind === kind);
+        return { kind, count: of.length, lastAt: of.at(-1)!.at };
+      }),
+    });
+  }),
+  http.post('*/rooms/:roomId/reports', async ({ request, params }) => {
+    const { kind } = (await request.json()) as { kind: string };
+    if (roomReports.some((x) => x.roomId === params.roomId && x.kind === kind)) {
+      return err(429, 'RATE_LIMITED', 'You already reported this. Thanks!');
+    }
+    roomReports.push({ roomId: String(params.roomId), kind, at: new Date().toISOString() });
+    return HttpResponse.json({ ok: true }, { status: 201 });
+  }),
+
   http.post('*/reservations/:id/confirm', async ({ request, params }) => {
     await delay(250);
     const r = db.reservations.find((x) => x.id === params.id);

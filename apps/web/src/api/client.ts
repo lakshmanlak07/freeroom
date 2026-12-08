@@ -13,6 +13,7 @@ import {
   RegisterResponseSchema,
   ReservationDetailSchema,
   ReservationResponseSchema,
+  RoomReportsResponseSchema,
   RoomSchema,
   RoomSearchResponseSchema,
   ScheduleResponseSchema,
@@ -20,6 +21,7 @@ import {
   type CreateReservationRequest,
   type ErrorCode,
   type RegisterRequest,
+  type RoomReportKind,
   ContactRevealResponseSchema,
   DemoStatusSchema,
   MyClaimsResponseSchema,
@@ -56,6 +58,7 @@ export interface RoomSearchParams {
   freeNow?: boolean;
   freeFrom?: string;
   freeTo?: string;
+  minFreeMinutes?: number;
   sort?: string;
 }
 
@@ -115,6 +118,11 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
         `/rooms/${encodeURIComponent(id)}/schedule${qs({ from, to })}`,
         ScheduleResponseSchema,
       ),
+    // ---- Room reports (features.reports): anonymous counts
+    roomReports: (id: string) =>
+      request('GET', `/rooms/${encodeURIComponent(id)}/reports`, RoomReportsResponseSchema),
+    reportRoom: (id: string, kind: RoomReportKind) =>
+      request('POST', `/rooms/${encodeURIComponent(id)}/reports`, AnyObject, { body: { kind } }),
     reservation: (id: string) =>
       request('GET', `/reservations/${encodeURIComponent(id)}`, ReservationResponseSchema),
     createReservation: (body: CreateReservationRequest, idempotencyKey: string) =>

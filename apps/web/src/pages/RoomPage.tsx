@@ -1,5 +1,5 @@
 import { DEFAULT_ROLE_LIMITS, campusDayStart, canCheckIn, overlaps } from '@freeroom/domain';
-import type { ReservationItem, RoomStatus } from '@freeroom/shared';
+import type { ReservationItem, RoomReportKind, RoomStatus } from '@freeroom/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -76,6 +76,83 @@ function liveStatus(
   };
 }
 
+const REPORTS: Record<RoomReportKind, { ask: string; seen: (n: number) => string }> = {
+  OCCUPIED: {
+    ask: 'Someone’s in here',
+    seen: (n) => `${n} ${n === 1 ? 'person says' : 'people say'} someone is using this room`,
+  },
+  LOCKED: {
+    ask: 'Door is locked',
+    seen: (n) => `${n} ${n === 1 ? 'person says' : 'people say'} the door is locked`,
+  },
+  BROKEN: {
+    ask: 'Something’s broken',
+    seen: (n) => `${n} ${n === 1 ? 'report' : 'reports'} of broken equipment this week`,
+  },
+  DIRTY: {
+    ask: 'Needs cleaning',
+    seen: (n) => `${n} ${n === 1 ? 'report' : 'reports'} that it needs cleaning`,
+  },
+};
+
+/** "Is it really free?" Anonymous reports from people at the door: counts only, no names. */
+function RoomReports({ roomId }: { roomId: string }) {
+  const { api } = useAuth();
+  const qc = useQueryClient();
+  const reports = useQuery({
+    queryKey: ['roomReports', roomId],
+    queryFn: () => api.roomReports(roomId),
+    refetchInterval: 60_000,
+  });
+  const send = useMutation({
+    mutationFn: (kind: RoomReportKind) => api.reportRoom(roomId, kind),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['roomReports', roomId] }),
+  });
+  const seen = reports.data?.reports ?? [];
+  return (
+    <section
+      aria-labelledby="reports-h"
+      className="space-y-3 rounded-2xl border border-line bg-surface p-4 shadow-card"
+    >
+      <h2 id="reports-h" className="font-semibold">
+        Not what you expected?
+      </h2>
+      {!!seen.length && (
+        <ul className="space-y-1 text-sm text-amber-ink" aria-live="polite">
+          {seen.map((r) => (
+            <li key={r.kind} className="flex items-center gap-1.5">
+              <TriangleAlert className="size-4 shrink-0" aria-hidden />
+              {REPORTS[r.kind].seen(r.count)}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {(Object.keys(REPORTS) as RoomReportKind[]).map((kind) => (
+          <Button
+            key={kind}
+            size="sm"
+            variant="outline"
+            disabled={send.isPending}
+            onClick={() => send.mutate(kind)}
+          >
+            {REPORTS[kind].ask}
+          </Button>
+        ))}
+      </div>
+      <p className="text-xs text-muted" role="status">
+        {send.isSuccess
+          ? 'Thanks. Others will see this.'
+          : send.isError
+            ? send.error instanceof ApiError && send.error.code === 'RATE_LIMITED'
+              ? 'You already reported this. Thanks!'
+              : 'Couldn’t send that. Try again.'
+            : 'Reports are anonymous. Only the totals are shown.'}
+      </p>
+    </section>
+  );
+}
+
 /** The door QR lands here: if I hold this room now (or in 10 minutes), offer one-tap check-in. */
 function CheckInBanner({ roomId, now }: { roomId: string; now: Date }) {
   const { api } = useAuth();
@@ -124,6 +201,7 @@ export function RoomPage() {
   const { roomId = '' } = useParams();
   const directions = useFeature('directions');
   const checkInOn = useFeature('checkIn');
+  const reportsOn = useFeature('reports');
   const canReserve = useCanReserve(); // BR-12: browse-only on PREVIEW campuses
   const { api, me } = useAuth();
   const qc = useQueryClient();
@@ -394,6 +472,7 @@ export function RoomPage() {
             onSelect={(start, end) => canReserve && setRange({ start, end })}
           />
         )}
+        {reportsOn && room.data && <RoomReports roomId={roomId} />}
       </div>
 
       {room.data && canReserve && (

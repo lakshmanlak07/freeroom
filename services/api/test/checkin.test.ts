@@ -5,9 +5,12 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { getCatalog } from '../src/data/catalog';
+import { queryAll } from '../src/data/db';
+import { keys } from '../src/data/keys';
 import { getLocks } from '../src/data/schedule';
 import { putUser } from '../src/data/users';
 import { sweep } from '../src/sweeper';
+import { withTenant } from '../src/tenantContext';
 import { setupTestApp } from './helpers';
 
 const NOW = new Date('2026-11-16T12:00:00Z');
@@ -36,7 +39,7 @@ const lockOwners = async (roomId: string, hms: string[]) => {
 };
 
 beforeAll(async () => {
-  t = await setupTestApp({ now: NOW, deps: { features: { checkIn: true } } });
+  t = await setupTestApp({ now: NOW, deps: { features: { checkIn: true, reports: true } } });
   rooms = (await getCatalog(t.db, NOW.getTime())).rooms.map((r) => r.roomId);
 });
 
@@ -187,5 +190,65 @@ describe('extend', () => {
     expect(await lockOwners(roomId, ['16:00'])).toEqual([null]);
     // Up to the class is fine.
     expect((await post(owner, r.body.id, 'extend', { end: at('16:15') })).status).toBe(200);
+  });
+});
+
+describe('room reports (features.reports)', () => {
+  it('counts anonymous reports, one per person per kind per hour, and stores no identity', async () => {
+    setClock('12:00');
+    const [a, b] = [await newUser(), await newUser()];
+    const roomId = room();
+    const send = (user: string, kind: string) =>
+      t.req(user, 'POST', `/rooms/${roomId}/reports`, { kind });
+
+    expect((await send(a, 'OCCUPIED')).status).toBe(201);
+    expect((await send(a, 'OCCUPIED')).body.error.code).toBe('RATE_LIMITED');
+    expect((await send(b, 'OCCUPIED')).status).toBe(201);
+    expect((await send(b, 'BROKEN')).status).toBe(201);
+    expect((await send(a, 'NOPE')).body.error.code).toBe('VALIDATION_ERROR');
+    expect((await t.req(a, 'POST', '/rooms/NO-SUCH-ROOM/reports', { kind: 'DIRTY' })).status).toBe(
+      404,
+    );
+
+    const counts = async () =>
+      Object.fromEntries(
+        (await t.req(a, 'GET', `/rooms/${roomId}/reports`)).body.reports.map(
+          (r: { kind: string; count: number }) => [r.kind, r.count],
+        ),
+      );
+    expect(await counts()).toEqual({ OCCUPIED: 2, BROKEN: 1 });
+
+    // Stored items say what and when, never who.
+    const stored = await queryAll(t.db, {
+      KeyConditionExpression: 'PK = :p',
+      ExpressionAttributeValues: { ':p': withTenant('umass', () => keys.roomReportsPk(roomId)) },
+    });
+    expect(stored).toHaveLength(3);
+    for (const i of stored)
+      expect(Object.keys(i).sort()).toEqual(['PK', 'SK', 'at', 'kind', 'ttl']);
+
+    // "Someone is in here" goes stale after an hour; a broken projector stays for the week.
+    setClock('13:01');
+    expect(await counts()).toEqual({ BROKEN: 1 });
+  });
+
+  it('routes do not exist while the flag is off', async () => {
+    const off = await setupTestApp({ now: NOW, sync: false });
+    expect((await off.req('student1', 'GET', '/rooms/LGRT-0101/reports')).status).toBe(404);
+  });
+});
+
+describe('search: free for at least N minutes', () => {
+  it('keeps only rooms that are free now and stay free that long', async () => {
+    setClock('12:00');
+    const roomId = room();
+    await t.reserve(await newUser(), roomId, at('12:45'), at('13:45'));
+    const ids = async (minFree: number) =>
+      (await t.req('student1', 'GET', `/rooms?minFreeMinutes=${minFree}`)).body.rooms.map(
+        (r: { roomId: string }) => r.roomId,
+      );
+    expect(await ids(45)).toContain(roomId);
+    expect(await ids(60)).not.toContain(roomId);
+    expect((await t.req('student1', 'GET', '/rooms?minFreeMinutes=5')).status).toBe(400);
   });
 });

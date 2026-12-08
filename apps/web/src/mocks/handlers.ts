@@ -144,6 +144,8 @@ export const handlers = [
     if (q.get('freeNow') === 'true') rooms = rooms.filter((r) => r.status === 'FREE');
     if (until) rooms = rooms.filter((r) => !busyDuring(r.roomId, t, until));
     const free = (x: { freeUntil: string | null }) => (x.freeUntil ? Date.parse(x.freeUntil) : 0);
+    const need = Number(q.get('minFreeMinutes') ?? 0) * 60_000;
+    if (need) rooms = rooms.filter((r) => r.status === 'FREE' && free(r) - t.getTime() >= need);
     const sort = q.get('sort') ?? 'soonestFree';
     rooms.sort((a, b) =>
       sort === 'capacity'

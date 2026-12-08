@@ -25,6 +25,12 @@ export const keys = {
     PK: roomDay(roomId, day),
     SK: `CLASS#${startIso}#${eventId}`,
   }),
+  /** Anonymous room reports (features.reports): no user id is ever stored on these items. */
+  roomReportsPk: (roomId: string) => `${t()}ROOM#${roomId}#REPORTS`,
+  roomReport: (roomId: string, atIso: string, id: string) => ({
+    PK: `${t()}ROOM#${roomId}#REPORTS`,
+    SK: `${atIso}#${id}`,
+  }),
   syncMeta: (roomId: string, day: string) => ({ PK: roomDay(roomId, day), SK: 'SYNCMETA' }),
   reservation: (id: string) => ({ PK: `${t()}RES#${id}`, SK: 'META' }),
   resPk: (id: string) => `${t()}RES#${id}`,
