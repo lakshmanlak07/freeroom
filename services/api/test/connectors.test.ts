@@ -2,6 +2,7 @@
  * Connector conformance suite (PRD-GLOBAL §4.1): one campus scenario, encoded in each system's
  * wire format, must come out as the same classes. Every new connector adds a driver here.
  */
+import { isPublicAddress, publicFetch, publicLookup } from '../src/connectors/publicFetch';
 import { describe, expect, it } from 'vitest';
 import { BUILT_CONNECTORS, ConnectorNotConfigured, buildConnector } from '../src/connectors';
 import { ICalConfigSchema, ICalSource, parseFeed, type ICalConfig } from '../src/connectors/ical';
@@ -374,5 +375,42 @@ describe('buildConnector', () => {
     } catch (e) {
       expect(String(e)).not.toContain('hunter2');
     }
+  });
+});
+
+describe('publicFetch (SSRF guard for admin-typed feed URLs)', () => {
+  it('accepts only public addresses', () => {
+    for (const a of ['93.184.216.34', '2606:2800:220:1:248:1893:25c8:1946']) {
+      expect(isPublicAddress(a)).toBe(true);
+    }
+    for (const a of [
+      '127.0.0.1',
+      '10.1.2.3',
+      '172.16.0.1',
+      '192.168.1.1',
+      '169.254.169.254',
+      '100.64.0.1',
+      '0.0.0.0',
+      '::1',
+      '::',
+      'fd00::1',
+      'fe80::1',
+      '::ffff:127.0.0.1',
+      '::ffff:10.0.0.1',
+      'not-an-ip',
+    ]) {
+      expect(isPublicAddress(a), a).toBe(false);
+    }
+  });
+
+  it('refuses a name that resolves to loopback, an IP literal, and plain http', async () => {
+    const lookup = (host: string) =>
+      new Promise<string>((resolve) =>
+        publicLookup(host, {}, (err, address) => resolve(err ? err.message : String(address))),
+      );
+    expect(await lookup('localhost')).toBe('host resolves to a non-public address');
+    await expect(publicFetch('https://127.0.0.1/x.ics')).rejects.toThrow('non-public');
+    await expect(publicFetch('https://[::1]/x.ics')).rejects.toThrow('non-public');
+    await expect(publicFetch('http://example.com/x.ics')).rejects.toThrow('https only');
   });
 });

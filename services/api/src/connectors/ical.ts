@@ -18,13 +18,16 @@ import {
   type RetryOpts,
 } from '../twentyfive/rateLimit';
 import type { ScheduleSource, SourceBuilding, SourceRoom } from '../twentyfive/source';
+import { publicFetch } from './publicFetch';
 
 /**
  * Feed URLs are typed in by a Campus Admin and fetched by our servers, so they are restricted to
- * public https hosts (no IP literals, no local names) and redirects are refused.
+ * public https hosts (no IP literals, no local names) and redirects are refused. This check is on
+ * the name only; publicFetch re-checks the resolved address on every connection.
  */
 const FeedUrlSchema = z.url().refine((u) => {
-  const { protocol, hostname } = new URL(u);
+  const { protocol, hostname: raw } = new URL(u);
+  const hostname = raw.replace(/\.$/, ''); // "localhost." is still localhost
   return (
     protocol === 'https:' &&
     hostname.includes('.') &&
@@ -164,7 +167,7 @@ export class ICalSource implements ScheduleSource {
   }
 
   private async feed(url: string): Promise<string> {
-    const doFetch = this.opts.fetch ?? fetch;
+    const doFetch = this.opts.fetch ?? publicFetch;
     return withRetry(async () => {
       await this.bucket.take();
       const res = await doFetch(url, {
