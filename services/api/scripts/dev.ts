@@ -87,7 +87,7 @@ const app = createApp({
   mock25live: true,
   demo: true,
   // Both new features on locally; directions use an offline straight-line walker (no AWS).
-  features: { directions: true, invites: true, checkIn: true, reports: true },
+  features: { directions: true, invites: true, checkIn: true, reports: true, alerts: true },
   router: straightLineRouter(),
 });
 serve({ fetch: app.fetch, port }, () =>

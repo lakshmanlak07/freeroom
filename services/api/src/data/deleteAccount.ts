@@ -146,6 +146,9 @@ export async function deleteAccount(db: Db, userId: string, now: Date): Promise<
     const sk = String(i.SK);
     if (sk.startsWith('IDEMPREF#')) doomed.push(keys.idempotency(userId, sk.slice(9)));
     if (sk === 'CALFEED') doomed.push(keys.calendarFeed(String(i.tokenHash)));
+    if (sk.startsWith(keys.followRefPrefix)) {
+      doomed.push(keys.roomFollower(sk.slice(keys.followRefPrefix.length), userId));
+    }
   }
   const uidHash = own.find((i) => i.SK === keys.user(userId).SK)?.uidHash;
   if (typeof uidHash === 'string') doomed.push(keys.uid(uidHash));

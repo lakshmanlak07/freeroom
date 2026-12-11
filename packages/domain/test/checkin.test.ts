@@ -1,3 +1,5 @@
+import { checkWeeklyCap, withWeeklyCap } from '../src/permissions';
+import { campusWeekOf } from '../src/time';
 import { describe, expect, it } from 'vitest';
 import {
   bookingPausedUntil,
@@ -95,5 +97,22 @@ describe('no-show strikes', () => {
   it('a no-show older than 30 days does not count', () => {
     expect(bookingPausedUntil([day(0), day(29), day(30)], day(30))).toBeNull();
     expect(bookingPausedUntil([day(1), day(29), day(30)], day(30))).toEqual(day(37));
+  });
+});
+
+describe('weekly cap', () => {
+  it('counts what is booked this week plus the new minutes; no cap means no limit', () => {
+    expect(checkWeeklyCap(300, 60, 360).ok).toBe(true);
+    expect(code(checkWeeklyCap(300, 75, 360))).toBe('QUOTA_EXCEEDED');
+    expect(checkWeeklyCap(9999, 60, undefined).ok).toBe(true);
+    expect(withWeeklyCap(360).STUDENT.maxWeeklyMinutes).toBe(360);
+    expect(withWeeklyCap(360).FACULTY.maxWeeklyMinutes).toBeUndefined();
+  });
+  it('the campus week runs Monday to Monday in campus time', () => {
+    // Sun 2026-11-22 23:30 New York is still the week of Mon 2026-11-16.
+    expect(campusWeekOf(new Date('2026-11-23T04:30:00Z'))).toEqual({
+      start: new Date('2026-11-16T05:00:00Z'),
+      end: new Date('2026-11-23T05:00:00Z'),
+    });
   });
 });

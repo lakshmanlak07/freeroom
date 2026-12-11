@@ -62,6 +62,8 @@ function explain(e: unknown): string {
     case 'SLOT_TAKEN':
       return 'Someone just booked this; the timeline was refreshed. Pick another time.';
     case 'QUOTA_EXCEEDED':
+      // Weekly cap and no-show pause: the server's sentence says which limit and until when.
+      if (e.details?.maxWeeklyMinutes || e.details?.pausedUntil) return e.message;
       return `You already have the maximum number of active reservations${e.details?.maxActive ? ` (${e.details.maxActive})` : ''}. Cancel one first.`;
     case 'SCHEDULE_UNAVAILABLE':
       return 'The class schedule couldn’t be verified right now, so we can’t safely book. Try again in a minute.';

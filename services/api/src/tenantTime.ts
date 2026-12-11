@@ -10,6 +10,7 @@ import { currentTimeZone } from './tenantContext';
 export const campusDay = (d: Date) => time.campusDay(d, currentTimeZone());
 export const formatCampus = (d: Date, pattern: string) =>
   time.formatCampus(d, pattern, currentTimeZone());
+export const campusWeekOf = (d: Date) => time.campusWeekOf(d, currentTimeZone());
 export const campusDayStart = (day: string) => time.campusDayStart(day, currentTimeZone());
 export const campusDaysOf = (iv: Interval) => time.campusDaysOf(iv, currentTimeZone());
 export const campusLocalToUtc = (local: string) => time.campusLocalToUtc(local, currentTimeZone());

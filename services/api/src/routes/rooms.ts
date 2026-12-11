@@ -8,17 +8,19 @@ import {
   type BuildingsResponse,
   type NaturalSearchResponse,
   type RoomSearchQuery,
+  type RoomFollowResponse,
   type RoomReportKind,
   type RoomReportsResponse,
   type RoomSearchResponse,
   type ScheduleResponse,
 } from '@freeroom/shared';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { isFreeDuring, loadBusy, statusAt } from '../availability';
 import type { Ctx, Env } from '../app';
 
 const NL_PER_MINUTE = 10;
 import { getCatalog } from '../data/catalog';
+import { getFollow, setFollow } from '../data/notifications';
 import { asInterval, listRoomReservations } from '../data/reservations';
 import { getRoomDay } from '../data/schedule';
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
@@ -225,6 +227,35 @@ export function roomRoutes(ctx: Ctx) {
       };
       return c.json(body);
     });
+  }
+
+  if (ctx.features?.alerts) {
+    /** Room alerts: watch a room for 24 hours and get a notification when a booking frees time. */
+    const FOLLOWS_PER_HOUR = 30;
+    const follow = (change: boolean | null) => async (c: Context<Env>) => {
+      const user = c.get('user') as Env['Variables']['user'] | undefined;
+      if (!user) throw new AppError('UNAUTHORIZED', 'Sign in required');
+      const roomId = c.req.param('roomId') ?? '';
+      const now = ctx.now();
+      if (!(await getCatalog(ctx.db, now.getTime())).rooms.some((x) => x.roomId === roomId)) {
+        throw new AppError('NOT_FOUND', 'Room not found');
+      }
+      if (
+        change !== null &&
+        !(await takeRateToken(ctx.db, user.userId, 'follow', now, FOLLOWS_PER_HOUR, 'hour'))
+      ) {
+        throw new AppError('RATE_LIMITED', 'Too many changes. Try again later');
+      }
+      const until =
+        change === null
+          ? await getFollow(ctx.db, user.userId, roomId, now)
+          : await setFollow(ctx.db, user.userId, roomId, now, change);
+      const body: RoomFollowResponse = { following: until !== null, until };
+      return c.json(body);
+    };
+    r.get('/rooms/:roomId/follow', follow(null));
+    r.post('/rooms/:roomId/follow', follow(true));
+    r.delete('/rooms/:roomId/follow', follow(false));
   }
 
   r.get('/rooms/:roomId/schedule', async (c) => {

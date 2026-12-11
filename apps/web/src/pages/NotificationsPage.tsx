@@ -75,6 +75,14 @@ function NotificationCard({ n, compact }: { n: Notification; compact?: boolean }
             {n.title}
           </p>
           <p className="text-sm text-muted">{n.body}</p>
+          {n.roomId && (
+            <Link
+              to={`/rooms/${encodeURIComponent(n.roomId)}`}
+              className="text-sm font-semibold text-brown-ink underline"
+            >
+              Open room
+            </Link>
+          )}
           <p className="mt-1 text-xs text-muted tabular">{fmtTime(n.createdAt)}</p>
         </div>
         {!n.read && !compact && (

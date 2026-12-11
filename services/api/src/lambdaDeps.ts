@@ -4,6 +4,7 @@ import type { AppDeps, Surface } from './app';
 import { cognitoVerifier, secretsManagerPepper } from './auth';
 import { AwsKmsKeyProvider, ContactService } from './contact';
 import { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
+import { withWeeklyCap } from '@freeroom/domain';
 import { makeDb } from './data/db';
 import { ConnectorNotConfigured } from './connectors';
 import { loadInjected } from './sync/syncSchedule';
@@ -56,7 +57,11 @@ export async function lambdaDeps(surface: Surface): Promise<AppDeps> {
       invites: process.env.FEATURE_INVITES === 'true',
       checkIn: process.env.FEATURE_CHECKIN === 'true',
       reports: process.env.FEATURE_REPORTS === 'true',
+      alerts: process.env.FEATURE_ALERTS === 'true',
     },
+    ...(Number(process.env.WEEKLY_CAP_MINUTES) > 0 && {
+      limits: withWeeklyCap(Number(process.env.WEEKLY_CAP_MINUTES)),
+    }),
     ...(process.env.FEATURE_DIRECTIONS === 'true' && { router: awsRouter() }),
   };
 }

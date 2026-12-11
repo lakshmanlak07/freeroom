@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-08 · **Companion to:** [PRD-GLOBAL.md](PRD-GLOBAL.md)
 
-These are proposals, not commitments. **20 of the 50 are built (§0); 30 are not.** Each idea is tagged with the evidence behind it:
+These are proposals, not commitments. **22 of the 50 are built (§0); 28 are not.** Each idea is tagged with the evidence behind it:
 
 - **[C]** a competitor or similar product ships it
 - **[U]** users ask for it or complain about the gap
@@ -17,7 +17,7 @@ Limits of the research: Reddit threads and app-store review text could not be re
 
 ## 0. What is built (2026-12-10)
 
-All of it is on branch `claude/freeroom-global-expansion-4e51c3`, tested, and **off in prod**: each server feature sits behind a flag that is on in dev only (`-c features=…,checkIn,reports` turns it on).
+All of it is on branch `claude/freeroom-global-expansion-4e51c3`, tested, and **off in prod**: each server feature sits behind a flag that is on in dev only (`-c features=…,checkIn,reports,alerts` turns it on).
 
 | # | Feature | Flag | What was built | Differs from the idea |
 |---|---|---|---|---|
@@ -31,11 +31,13 @@ All of it is on branch `claude/freeroom-global-expansion-4e51c3`, tested, and **
 | 9 | "Someone is in my room" | `reports` | On a booking in progress: show the booking, a polite script, a reminder that classes come first, and a "report room as occupied" button | The report is the anonymous count from 8. Nobody is called |
 | 11 | Room problem reports | `reports` | "something's broken" (shown for 7 days) and "needs cleaning" (1 day), as counts | Not sent to a Campus Admin (no admin console yet, Prompt 11) |
 | 13 | Favourite rooms | none | A star on every room and a Favourites filter. Kept on the device only | Rooms only, not buildings. Not synced between devices |
+| 14 | "Tell me when a room opens" | `alerts` | "Tell me when it's free" on the room page watches that room for 24 hours (`POST/DELETE /rooms/:id/follow`, at most 10 rooms). A notification with a link arrives when a booking there is cancelled, released, ended early or shortened | One room at a time, not a building or a filter. In-app only, no email or push. A class being cancelled sends nothing |
 | 15 | "Free for how long" filter | none | `minFreeMinutes` on `GET /rooms` and a "Free for at least" filter. Sorting by longest free block already existed | |
 | 18 | "Just find me a room" | none | One button on search opens the first free room in the current order | Uses the search order (nearest or longest free), not your usual group size |
 | 25 | Live room card | none | "Share" on the room page sends a link to the room's public door page, which shows the live status | A link, not an image card. The door page has no directions |
 | 28 | Extend my booking | `checkIn` | `POST …/extend`: adds time in one transaction that re-checks classes (BR-1) and locks every added slot (BR-8). The role's maximum length still applies | |
 | 29 | Shrink my booking | `checkIn` | `POST …/shrink`: moves the end earlier, unlocks the freed slots, and the booking stays confirmed. A "− 30 min" button on My reservations | The last part only. The start cannot move: cancel and rebook for that |
+| 31 | Weekly fairness cap | none (off unless set) | A weekly limit in minutes for students and tutors, counted per campus week (Monday to Sunday) on create and extend. Set with `-c weeklyCapMinutes=360` | No peak-time limit. No screen shows the hours left before the limit is hit. Off everywhere until a campus sets a number |
 | 37 | "People here now" | `checkIn` | The room page shows "About N here now" while a checked-in booking is in progress. N is the booking's party size | The number the group gave when booking, not a count of people who checked in. Room page only |
 | 38 | Door display mode | none | `/door/:roomId`: full-screen free / class / reserved, what is next, and the QR. Public, shows no names | Polls every 10 seconds. No e-ink layout |
 | 40 | Hearing loop | none | A "Hearing loop" room feature: shown on the room, a search filter, and understood by natural-language search | No "last checked" date. The 25Live feature names are guesses (`mapper.ts`, TODO) |
@@ -46,7 +48,7 @@ All of it is on branch `claude/freeroom-global-expansion-4e51c3`, tested, and **
 
 **Before turning `checkIn` on in prod:** auto-release changes what a confirmed booking means, so it needs the owner's approval and a line in `docs/PRD.md` (which this work did not touch). Print the door posters first, or every booking will be released.
 
-**Not built: the other 30.** The largest are alerts (14), recurring bookings (26), waitlist (27), weekly caps (31), the LibCal connector (48), sensor occupancy (36), step-free routes and access guides (39, 42, 43) and analytics (50).
+**Not built: the other 28.** The largest are recurring bookings (26), waitlist (27), the LibCal connector (48), sensor occupancy (36), step-free routes and access guides (39, 42, 43) and analytics (50).
 
 ---
 

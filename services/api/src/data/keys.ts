@@ -31,6 +31,18 @@ export const keys = {
     PK: `${t()}ROOM#${roomId}#REPORTS`,
     SK: `${atIso}#${id}`,
   }),
+  /** Room alerts (features.alerts): who wants to hear when this room frees up. */
+  roomFollowersPk: (roomId: string) => `${t()}ROOM#${roomId}#FOLLOWERS`,
+  roomFollower: (roomId: string, userId: string) => ({
+    PK: `${t()}ROOM#${roomId}#FOLLOWERS`,
+    SK: `USER#${userId}`,
+  }),
+  /** The same follow in the user's own partition, so account deletion finds it. */
+  followRef: (userId: string, roomId: string) => ({
+    PK: `${t()}USER#${userId}`,
+    SK: `FOLLOW#${roomId}`,
+  }),
+  followRefPrefix: 'FOLLOW#',
   syncMeta: (roomId: string, day: string) => ({ PK: roomDay(roomId, day), SK: 'SYNCMETA' }),
   reservation: (id: string) => ({ PK: `${t()}RES#${id}`, SK: 'META' }),
   resPk: (id: string) => `${t()}RES#${id}`,

@@ -71,7 +71,13 @@ export interface AppDeps {
   limits?: Readonly<Record<Role, RoleLimits>>;
   refreshTimeoutMs?: number;
   /** Feature flags (config.json `features`): on in dev, off in prod until approved. */
-  features?: { directions?: boolean; invites?: boolean; checkIn?: boolean; reports?: boolean };
+  features?: {
+    directions?: boolean;
+    invites?: boolean;
+    checkIn?: boolean;
+    reports?: boolean;
+    alerts?: boolean;
+  };
   /** Walking directions provider (Amazon Location Routes v2 when deployed). */
   router?: Router;
   routeCache?: RouteCache;

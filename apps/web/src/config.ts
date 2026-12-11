@@ -16,6 +16,7 @@ export interface AppConfig {
     invites?: boolean;
     checkIn?: boolean;
     reports?: boolean;
+    alerts?: boolean;
     campusPicker?: boolean;
   };
 }
@@ -30,6 +31,7 @@ const LOCAL: AppConfig = {
     invites: true,
     checkIn: true,
     reports: true,
+    alerts: true,
     // The multi-campus (native) app turns this on; locally: VITE_CAMPUS_PICKER=true.
     campusPicker: import.meta.env.VITE_CAMPUS_PICKER === 'true',
   },
@@ -37,7 +39,7 @@ const LOCAL: AppConfig = {
 
 /** Feature flag helper (missing config = off). */
 export const useFeature = (
-  name: 'directions' | 'invites' | 'checkIn' | 'reports' | 'campusPicker',
+  name: 'directions' | 'invites' | 'checkIn' | 'reports' | 'alerts' | 'campusPicker',
 ) => !!useConfig().features?.[name];
 
 export async function loadConfig(): Promise<AppConfig> {

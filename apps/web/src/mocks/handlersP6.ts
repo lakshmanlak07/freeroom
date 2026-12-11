@@ -121,6 +121,15 @@ if (mine) {
   });
 }
 
+/** Room alerts (features.alerts): in-memory. */
+const follows = new Set<string>();
+const followKey = (req: Request, roomId: unknown) => `${userOf(req)}|${String(roomId)}`;
+const followBody = (k: string) =>
+  HttpResponse.json({
+    following: follows.has(k),
+    until: follows.has(k) ? new Date(Date.now() + 86_400_000).toISOString() : null,
+  });
+
 /** Room reports (features.reports): in-memory, anonymous. */
 const roomReports: { roomId: string; kind: string; at: string }[] = [];
 
@@ -128,6 +137,17 @@ export const handlersP6 = [
   http.post('*/calendar-feed', () =>
     HttpResponse.json({ token: 'mock-feed-token-0000000' }, { status: 201 }),
   ),
+  http.get('*/rooms/:roomId/follow', ({ request, params }) =>
+    followBody(followKey(request, params.roomId)),
+  ),
+  http.post('*/rooms/:roomId/follow', ({ request, params }) => {
+    follows.add(followKey(request, params.roomId));
+    return followBody(followKey(request, params.roomId));
+  }),
+  http.delete('*/rooms/:roomId/follow', ({ request, params }) => {
+    follows.delete(followKey(request, params.roomId));
+    return followBody(followKey(request, params.roomId));
+  }),
   http.get('*/rooms/:roomId/reports', ({ params }) => {
     const mine = roomReports.filter((x) => x.roomId === params.roomId);
     const kinds = [...new Set(mine.map((x) => x.kind))];

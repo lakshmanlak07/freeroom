@@ -60,6 +60,13 @@ export const formatCampus = (d: Date, pattern: string, tz: string = CAMPUS_TZ): 
 export const addDays = (day: string, n: number): string =>
   new Date(Date.parse(`${day}T12:00:00Z`) + n * 24 * HOUR_MS).toISOString().slice(0, 10);
 
+/** The campus week, Monday 00:00 to the next Monday 00:00, that contains `d`. */
+export function campusWeekOf(d: Date, tz: string = CAMPUS_TZ): Interval {
+  const day = campusDay(d, tz);
+  const monday = addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
+  return { start: campusDayStart(monday, tz), end: campusDayStart(addDays(monday, 7), tz) };
+}
+
 /** UTC instant of campus midnight starting `day` (23h/25h days handled by the TZ db). */
 export const campusDayStart = (day: string, tz: string = CAMPUS_TZ): Date =>
   fromZonedTime(`${day}T00:00`, tz);

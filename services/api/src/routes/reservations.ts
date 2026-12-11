@@ -9,6 +9,7 @@ import {
   canExtend,
   canRunLate,
   canShrink,
+  checkWeeklyCap,
   cutoffAt,
   findClassConflicts,
   initialStatusOnCreate,
@@ -18,7 +19,7 @@ import {
   type Interval,
   type Result,
 } from '@freeroom/domain';
-import { campusDayStart, campusDaysOf, formatCampus } from '../tenantTime';
+import { campusDayStart, campusDaysOf, campusWeekOf, formatCampus } from '../tenantTime';
 import { currentTenant } from '../tenantContext';
 import {
   CreateReservationRequestSchema,
@@ -33,6 +34,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Ctx, Env } from '../app';
 import {
   attendeeIdsOf,
+  bookedMinutes,
   cancelReservation,
   checkIn,
   classDetails,
@@ -113,6 +115,12 @@ async function freshClasses(
   return data.flatMap((d) => d.classes) as ClassEvent[];
 }
 
+type WeeklyGuard = (
+  user: Env['Variables']['user'],
+  start: Date,
+  addMinutes: number,
+) => Promise<void>;
+
 export function reservationRoutes(ctx: Ctx) {
   const r = new Hono<Env>();
   const limits = ctx.limits ?? DEFAULT_ROLE_LIMITS;
@@ -129,6 +137,23 @@ export function reservationRoutes(ctx: Ctx) {
       viewerId,
       ctx.now(),
     );
+
+  /** Weekly fairness cap (FEATURE_BACKLOG 31): only for roles that have maxWeeklyMinutes. */
+  const weeklyGuard: WeeklyGuard = async (user, start, addMinutes) => {
+    const cap = limits[user.role].maxWeeklyMinutes;
+    if (cap === undefined) return;
+    // ponytail: read, then write. Two requests at once can overshoot by one booking; keep the
+    // weekly sum on the quota item if that ever matters.
+    const booked = await bookedMinutes(ctx.db, user.userId, campusWeekOf(start));
+    const v = checkWeeklyCap(booked, addMinutes, cap);
+    if (!v.ok) {
+      throw new AppError(
+        'QUOTA_EXCEEDED',
+        `Weekly limit reached: ${cap / 60} hours of bookings a week, and you have ${booked / 60}`,
+        v.details,
+      );
+    }
+  };
 
   r.post('/reservations', async (c) => {
     const user = c.get('user');
@@ -177,6 +202,7 @@ export function reservationRoutes(ctx: Ctx) {
     const classes = await freshClasses(ctx, room.roomId, iv, now, c.get('log'));
     const full = validateReservationRequest({ ...iv, roomId: room.roomId }, { ...vctx, classes });
     if (!full.ok) throw new AppError(full.code, 'A class is scheduled in this room', full.details);
+    await weeklyGuard(user, iv.start, (iv.end.getTime() - iv.start.getTime()) / 60_000);
 
     const status = initialStatusOnCreate(iv.start, now);
     const rec: ReservationRecord = {
@@ -326,7 +352,7 @@ export function reservationRoutes(ctx: Ctx) {
     return c.json(body);
   });
 
-  if (ctx.features?.checkIn) checkInRoutes(r, ctx, limits, load, detail);
+  if (ctx.features?.checkIn) checkInRoutes(r, ctx, limits, load, detail, weeklyGuard);
   return r;
 }
 
@@ -340,6 +366,7 @@ function checkInRoutes(
   limits: NonNullable<Ctx['limits']>,
   load: (id: string) => Promise<ReservationRecord>,
   detail: (rec: ReservationRecord, viewerId: string) => Promise<unknown>,
+  weeklyGuard: WeeklyGuard,
 ) {
   const view = (x: ReservationRecord) => ({
     status: x.status,
@@ -411,6 +438,7 @@ function checkInRoutes(
     const newEnd = new Date(body.end);
     const now = ctx.now();
     guard(canExtend(view(rec), newEnd, now, limits[user.role].maxDurationMinutes));
+    await weeklyGuard(user, new Date(rec.start), (newEnd.getTime() - Date.parse(rec.end)) / 60_000);
     // BR-1 at write time: fresh classes for the added time, exactly like creating.
     const added = { start: new Date(rec.end), end: newEnd };
     const classes = await freshClasses(ctx, rec.roomId, added, now, c.get('log'));

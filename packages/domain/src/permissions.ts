@@ -5,6 +5,8 @@ import { err, ok, type Result } from './result';
 export interface RoleLimits {
   maxActive: number;
   maxDurationMinutes: number;
+  /** Weekly fairness cap (FEATURE_BACKLOG 31). Absent = no weekly limit. */
+  maxWeeklyMinutes?: number;
 }
 
 export const DEFAULT_ROLE_LIMITS: Readonly<Record<Role, RoleLimits>> = {
@@ -65,3 +67,19 @@ export function checkQuota(
 
 export const checkOpenClaims = (openCount: number): Result =>
   openCount < MAX_OPEN_CLAIMS ? ok() : err('QUOTA_EXCEEDED', { maxOpenClaims: MAX_OPEN_CLAIMS });
+
+/** The default limits plus a weekly cap for students and tutors (faculty and admins are exempt). */
+export const withWeeklyCap = (
+  minutes: number,
+  base: Readonly<Record<Role, RoleLimits>> = DEFAULT_ROLE_LIMITS,
+): Readonly<Record<Role, RoleLimits>> => ({
+  ...base,
+  STUDENT: { ...base.STUDENT, maxWeeklyMinutes: minutes },
+  TUTOR: { ...base.TUTOR, maxWeeklyMinutes: minutes },
+});
+
+/** `bookedMinutes` already held or used this campus week, plus the minutes being asked for. */
+export const checkWeeklyCap = (bookedMinutes: number, addMinutes: number, cap?: number): Result =>
+  cap === undefined || bookedMinutes + addMinutes <= cap
+    ? ok()
+    : err('QUOTA_EXCEEDED', { maxWeeklyMinutes: cap, bookedMinutes });

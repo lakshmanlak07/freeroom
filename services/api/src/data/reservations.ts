@@ -25,6 +25,7 @@ import { currentCorrelationId } from '../correlation';
 import { AppError } from '../errors';
 import { batchGet, queryAll, ttlFrom, type Db, type Item } from './db';
 import { keys } from './keys';
+import { notifyFollowers } from './notifications';
 import { getRoomDay } from './schedule';
 
 export interface ReservationRecord {
@@ -468,6 +469,7 @@ export async function cancelReservation(
         ],
       }),
     );
+    await notifyFollowers(db, rec, now);
     return true;
   } catch (e) {
     if (reasonCodes(e).includes('ConditionalCheckFailed')) return false;
@@ -647,6 +649,7 @@ async function sweeperRelease(
         ],
       }),
     );
+    await notifyFollowers(db, rec, now);
     return true;
   } catch (e) {
     if (reasonCodes(e).includes('ConditionalCheckFailed')) return false;
@@ -811,6 +814,7 @@ export async function endEarly(db: Db, rec: ReservationRecord, now: Date) {
       })),
     ],
   );
+  if (!failed) await notifyFollowers(db, rec, now);
   return !failed;
 }
 
@@ -851,6 +855,7 @@ export async function shrinkReservation(db: Db, rec: ReservationRecord, newEnd: 
       })),
     ],
   );
+  if (!failed) await notifyFollowers(db, rec, now);
   return !failed;
 }
 
@@ -926,6 +931,26 @@ export async function extendReservation(
     throw new AppError('SLOT_TAKEN', 'That time is contended; try again');
   }
   return false;
+}
+
+const COUNTS_FOR_WEEK = new Set(['PENDING_CONFIRMATION', 'CONFIRMED', 'COMPLETED']);
+
+/** Minutes this user holds or has used in bookings that start inside `iv` (weekly cap). */
+export async function bookedMinutes(db: Db, userId: string, iv: { start: Date; end: Date }) {
+  const [from, to] = [iv.start.toISOString(), iv.end.toISOString()];
+  const items = await queryAll(db, {
+    IndexName: 'GSI2',
+    KeyConditionExpression: 'GSI2PK = :p AND GSI2SK BETWEEN :a AND :z',
+    ExpressionAttributeValues: {
+      ':p': keys.gsi2.userPk(userId),
+      ':a': keys.gsi2.resSk(from),
+      ':z': keys.gsi2.resSk(to),
+    },
+  });
+  return items
+    .map(toRecord)
+    .filter((r) => r.start < to && COUNTS_FOR_WEEK.has(r.status))
+    .reduce((n, r) => n + (Date.parse(r.end) - Date.parse(r.start)) / 60_000, 0);
 }
 
 /** When this user's no-shows of the last 30 days happened (no-show strikes). */

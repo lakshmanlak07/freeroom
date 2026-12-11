@@ -31,7 +31,13 @@ export interface FreeRoomStackProps extends StackProps {
   /** Public demo site linked from the (non-demo) prod landing page. */
   demoUrl?: string;
   /** Feature flags (walking directions, group invites): on in dev, off in prod until approved. */
-  features?: { directions?: boolean; invites?: boolean; checkIn?: boolean; reports?: boolean };
+  features?: {
+    directions?: boolean;
+    invites?: boolean;
+    checkIn?: boolean;
+    reports?: boolean;
+    alerts?: boolean;
+  };
 }
 
 /** The ONE FreeRoom stack per stage (CLAUDE.md), composed of constructs. */
@@ -103,6 +109,7 @@ export class FreeRoomStack extends Stack {
         invites: !!props.features?.invites,
         checkIn: !!props.features?.checkIn,
         reports: !!props.features?.reports,
+        alerts: !!props.features?.alerts,
       },
     });
 

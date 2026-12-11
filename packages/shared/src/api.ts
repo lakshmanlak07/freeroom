@@ -305,6 +305,8 @@ export const NotificationSchema = z.object({
   id: Id,
   type: z.string(),
   reservationId: Id.nullable(),
+  /** Room alerts: the room that freed up. */
+  roomId: Id.optional(),
   title: z.string(),
   body: z.string(),
   read: z.boolean(),
@@ -454,3 +456,10 @@ export const RoomReportsResponseSchema = z.object({
   ),
 });
 export type RoomReportsResponse = z.infer<typeof RoomReportsResponseSchema>;
+
+// ---------- Room alerts (features.alerts): "tell me when this room frees up" ----------
+export const RoomFollowResponseSchema = z.object({
+  following: z.boolean(),
+  until: IsoDateTime.nullable(),
+});
+export type RoomFollowResponse = z.infer<typeof RoomFollowResponseSchema>;

@@ -3,6 +3,7 @@ import type { ReservationItem, RoomReportKind, RoomStatus } from '@freeroom/shar
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  Bell,
   BookOpen,
   CalendarPlus,
   ChevronLeft,
@@ -155,6 +156,38 @@ function RoomReports({ roomId }: { roomId: string }) {
   );
 }
 
+/** Room alerts: watch this room for 24 hours; a notification arrives when a booking frees time. */
+function WatchButton({ roomId }: { roomId: string }) {
+  const { api } = useAuth();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['follow', roomId], queryFn: () => api.roomFollow(roomId) });
+  const set = useMutation({
+    mutationFn: (on: boolean) => api.setRoomFollow(roomId, on),
+    onSuccess: (d) => qc.setQueryData(['follow', roomId], d),
+  });
+  const on = !!q.data?.following;
+  return (
+    <>
+      <button
+        type="button"
+        aria-pressed={on}
+        disabled={!q.data || set.isPending}
+        className="inline-flex items-center gap-1 font-semibold text-brown-ink underline"
+        title="For the next 24 hours, get a notification when a booking here is cancelled or ends early"
+        onClick={() => set.mutate(!on)}
+      >
+        <Bell className={cn('size-4', on && 'fill-gold')} aria-hidden />
+        {on ? 'Watching. Stop' : 'Tell me when it’s free'}
+      </button>
+      {set.isError && (
+        <span role="alert" className="text-amber-ink">
+          Couldn’t save that
+        </span>
+      )}
+    </>
+  );
+}
+
 /** The door QR lands here: if I hold this room now (or in 10 minutes), offer one-tap check-in. */
 function CheckInBanner({ roomId, now }: { roomId: string; now: Date }) {
   const { api } = useAuth();
@@ -204,6 +237,7 @@ export function RoomPage() {
   const directions = useFeature('directions');
   const checkInOn = useFeature('checkIn');
   const reportsOn = useFeature('reports');
+  const alertsOn = useFeature('alerts');
   const canReserve = useCanReserve(); // BR-12: browse-only on PREVIEW campuses
   const { api, me } = useAuth();
   const qc = useQueryClient();
@@ -352,7 +386,8 @@ export function RoomPage() {
                   ),
               )}
             <EquipmentList items={room.data.equipment} labels />
-            <span className="flex gap-3 text-sm sm:ml-auto">
+            <span className="flex flex-wrap gap-3 text-sm sm:ml-auto">
+              {alertsOn && me && <WatchButton roomId={roomId} />}
               <button
                 type="button"
                 className="font-semibold text-brown-ink underline"

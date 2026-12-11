@@ -49,7 +49,13 @@ export class Api extends Construct {
       data: Data;
       auth: Auth;
       nlModelId?: string;
-      features?: { directions?: boolean; invites?: boolean; checkIn?: boolean; reports?: boolean };
+      features?: {
+        directions?: boolean;
+        invites?: boolean;
+        checkIn?: boolean;
+        reports?: boolean;
+        alerts?: boolean;
+      };
     },
   ) {
     super(scope, id);
@@ -68,6 +74,11 @@ export class Api extends Construct {
       FEATURE_INVITES: String(!!props.features?.invites),
       FEATURE_CHECKIN: String(!!props.features?.checkIn),
       FEATURE_REPORTS: String(!!props.features?.reports),
+      FEATURE_ALERTS: String(!!props.features?.alerts),
+      // Weekly fairness cap for students and tutors, in minutes (-c weeklyCapMinutes=360). Off by default.
+      ...(this.node.tryGetContext('weeklyCapMinutes') && {
+        WEEKLY_CAP_MINUTES: String(this.node.tryGetContext('weeklyCapMinutes')),
+      }),
     };
 
     // ---- Main API: everything except /me and contact reveal. Encrypts contact, never decrypts.

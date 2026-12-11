@@ -13,6 +13,7 @@ import {
   RegisterResponseSchema,
   ReservationDetailSchema,
   ReservationResponseSchema,
+  RoomFollowResponseSchema,
   RoomReportsResponseSchema,
   RoomSchema,
   RoomSearchResponseSchema,
@@ -118,6 +119,15 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
         'GET',
         `/rooms/${encodeURIComponent(id)}/schedule${qs({ from, to })}`,
         ScheduleResponseSchema,
+      ),
+    // ---- Room alerts (features.alerts): tell me when this room frees up
+    roomFollow: (id: string) =>
+      request('GET', `/rooms/${encodeURIComponent(id)}/follow`, RoomFollowResponseSchema),
+    setRoomFollow: (id: string, on: boolean) =>
+      request(
+        on ? 'POST' : 'DELETE',
+        `/rooms/${encodeURIComponent(id)}/follow`,
+        RoomFollowResponseSchema,
       ),
     // ---- Room reports (features.reports): anonymous counts
     roomReports: (id: string) =>

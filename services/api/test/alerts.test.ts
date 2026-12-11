@@ -1,0 +1,126 @@
+/**
+ * Room alerts (features.alerts) and the weekly fairness cap, against DynamoDB Local. Every response
+ * goes through assertNoPII (helpers.req). Clock starts Mon 2026-11-16 12:00Z.
+ */
+import { withWeeklyCap } from '@freeroom/domain';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { getCatalog } from '../src/data/catalog';
+import { queryAll } from '../src/data/db';
+import { keys } from '../src/data/keys';
+import { withTenant } from '../src/tenantContext';
+import { setupTestApp } from './helpers';
+
+const NOW = new Date('2026-11-16T12:00:00Z');
+const at = (hm: string, day = 16) => `2026-11-${day}T${hm}:00.000Z`;
+type T = Awaited<ReturnType<typeof setupTestApp>>;
+let t: T;
+let rooms: string[];
+const room = () => rooms.pop()!;
+
+const freed = async (user: string) =>
+  (
+    (await t.req(user, 'GET', '/me/notifications')).body.notifications as {
+      type: string;
+      roomId?: string;
+    }[]
+  ).filter((n) => n.type === 'room.freed');
+
+beforeAll(async () => {
+  t = await setupTestApp({
+    now: NOW,
+    deps: { features: { alerts: true, checkIn: true }, limits: withWeeklyCap(240) },
+  });
+  rooms = (await getCatalog(t.db, NOW.getTime())).rooms.map((r) => r.roomId);
+});
+
+describe('room alerts', () => {
+  it('watchers hear when a booking is cancelled or shortened; the owner and ex-watchers do not', async () => {
+    const roomId = room();
+    expect((await t.req('student2', 'GET', `/rooms/${roomId}/follow`)).body.following).toBe(false);
+    const on = await t.req('student2', 'POST', `/rooms/${roomId}/follow`);
+    expect(on.body).toEqual({ following: true, until: at('12:00', 17) });
+    await t.req('student1', 'POST', `/rooms/${roomId}/follow`); // the owner watches too
+
+    const a = await t.reserve('student1', roomId, at('15:00'), at('16:00'));
+    expect((await t.req('student1', 'DELETE', `/reservations/${a.body.id}`)).status).toBe(200);
+    expect(await freed('student2')).toEqual([expect.objectContaining({ roomId })]);
+    expect(await freed('student1')).toEqual([]);
+
+    t.clock.now = new Date(at('12:01'));
+    const b = await t.reserve('student1', roomId, at('15:00'), at('16:00'));
+    const cut = await t.req('student1', 'POST', `/reservations/${b.body.id}/shrink`, {
+      end: at('15:30'),
+    });
+    expect(cut.status).toBe(200);
+    expect(await freed('student2')).toHaveLength(2);
+
+    t.clock.now = new Date(at('12:02'));
+    const off = await t.req('student2', 'DELETE', `/rooms/${roomId}/follow`);
+    expect(off.body).toEqual({ following: false, until: null });
+    expect((await t.req('student1', 'DELETE', `/reservations/${b.body.id}`)).status).toBe(200);
+    expect(await freed('student2')).toHaveLength(2);
+    t.clock.now = NOW;
+  });
+
+  it('a watch lasts 24 hours, needs a real room, and is erased with the account', async () => {
+    const roomId = room();
+    expect((await t.req('student2', 'POST', '/rooms/NOPE-0000/follow')).status).toBe(404);
+    await t.req('student2', 'POST', `/rooms/${roomId}/follow`);
+    const followers = () =>
+      queryAll(t.db, {
+        KeyConditionExpression: 'PK = :p',
+        ExpressionAttributeValues: {
+          ':p': withTenant('umass', () => keys.roomFollowersPk(roomId)),
+        },
+      });
+    expect(await followers()).toHaveLength(1);
+
+    t.clock.now = new Date(at('12:00', 17));
+    expect((await t.req('student2', 'GET', `/rooms/${roomId}/follow`)).body.following).toBe(false);
+    const r = await t.reserve('student1', roomId, at('15:00', 17), at('16:00', 17));
+    await t.req('student1', 'DELETE', `/reservations/${r.body.id}`);
+    expect(await freed('student2')).toHaveLength(2); // nothing new: the watch ran out
+
+    expect((await t.req('student2', 'DELETE', '/me', { confirm: 'DELETE' })).status).toBe(200);
+    expect(await followers()).toEqual([]);
+    t.clock.now = NOW;
+  });
+
+  it('routes do not exist while the flag is off', async () => {
+    const off = await setupTestApp({ now: NOW, sync: false });
+    expect((await off.req('student1', 'GET', '/rooms/LGRT-0101/follow')).status).toBe(404);
+  });
+});
+
+describe('weekly cap (240 minutes for students and tutors)', () => {
+  it('counts the campus week, covers extend, and leaves faculty and next week alone', async () => {
+    const who = 'tutor1';
+    const first = await t.reserve(who, room(), at('13:00'), at('15:00'));
+    const second = await t.reserve(who, room(), at('15:00'), at('16:30'));
+    expect([first.status, second.status]).toEqual([201, 201]); // 210 of 240
+
+    const over = await t.reserve(who, room(), at('15:00', 18), at('16:00', 18));
+    expect(over.status).toBe(429);
+    expect(over.body.error).toMatchObject({
+      code: 'QUOTA_EXCEEDED',
+      details: { maxWeeklyMinutes: 240, bookedMinutes: 210 },
+    });
+    // Extending counts too: +30 fits (240), +45 does not.
+    const grow = (end: string) =>
+      t.req(who, 'POST', `/reservations/${second.body.id}/extend`, { end });
+    expect((await grow(at('17:15'))).body.error.code).toBe('QUOTA_EXCEEDED');
+    expect((await grow(at('17:00'))).status).toBe(200);
+
+    // A cancelled booking gives its minutes back.
+    expect((await t.req(who, 'DELETE', `/reservations/${first.body.id}`)).status).toBe(200);
+    expect((await t.reserve(who, room(), at('15:00', 18), at('16:00', 18))).status).toBe(201);
+
+    // Next campus week (Mon 2026-11-23) starts from zero. Faculty have no weekly cap.
+    t.clock.now = new Date(at('12:00', 18));
+    expect((await t.reserve(who, room(), at('15:00', 23), at('18:00', 23))).status).toBe(201);
+    t.clock.now = NOW;
+    const f1 = await t.reserve('faculty1', room(), at('13:00'), at('17:00'));
+    const f2 = await t.reserve('faculty1', room(), at('13:00', 17), at('17:00', 17));
+    expect([f1.status, f2.status]).toEqual([201, 201]);
+  });
+});
