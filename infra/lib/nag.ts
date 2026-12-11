@@ -137,6 +137,13 @@ export function suppressNag(stack: Stack) {
     );
   }
 
+  // Calendar subscription feed (features.invites): calendar apps cannot send a sign-in token.
+  ack(
+    'Api/Http/GET--calendar-feeds--{token}--feed.ics',
+    'AwsSolutions-APIG4',
+    'Intentionally public: knowing the random feed token is the capability, and the owner can revoke it. Returns rooms and times of that one user only (never ids, names or contact, BR-5); unknown or revoked tokens get the same error; throttled by the stage and the WAF rate rule in prod.',
+  );
+
   // ---- Edge / web
   ack(
     'Web/Cdn',
