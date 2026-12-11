@@ -1,4 +1,4 @@
-import { ACTIVE_RESERVATION_STATUSES, addDays, overlaps } from '@freeroom/domain';
+import { ACTIVE_RESERVATION_STATUSES, addDays, overlaps, roomTypeOf } from '@freeroom/domain';
 import { campusDay, campusDayStart, campusDaysOf } from '../tenantTime';
 import {
   CreateRoomReportRequestSchema,
@@ -49,6 +49,7 @@ async function searchRooms(ctx: Ctx, q: RoomSearchQuery) {
     (x) =>
       (!q.building || x.buildingId === q.building) &&
       (!q.minCapacity || x.capacity >= q.minCapacity) &&
+      (!q.type || roomTypeOf(x) === q.type) &&
       (q.equipment ?? []).every((e) => x.equipment.includes(e)),
   );
   const days = campusDaysOf({ start: t, end: until ?? new Date(t.getTime() + 1) });

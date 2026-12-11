@@ -59,6 +59,9 @@ export async function lambdaDeps(surface: Surface): Promise<AppDeps> {
       reports: process.env.FEATURE_REPORTS === 'true',
       alerts: process.env.FEATURE_ALERTS === 'true',
     },
+    ...(Number(process.env.LAST_MINUTE_MINUTES) > 0 && {
+      lastMinuteMinutes: Number(process.env.LAST_MINUTE_MINUTES),
+    }),
     ...(Number(process.env.WEEKLY_CAP_MINUTES) > 0 && {
       limits: withWeeklyCap(Number(process.env.WEEKLY_CAP_MINUTES)),
     }),

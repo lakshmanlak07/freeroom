@@ -12,6 +12,7 @@ import {
   initialStatusOnCreate,
   isClaimable,
   overlaps,
+  roomTypeOf,
   toReservationItem,
   validateReservationRequest,
 } from '@freeroom/domain';
@@ -139,6 +140,7 @@ export const handlers = [
       (r) =>
         (!q.get('building') || r.buildingId === q.get('building')) &&
         r.capacity >= Number(q.get('minCapacity') ?? 0) &&
+        (!q.get('type') || roomTypeOf(r) === q.get('type')) &&
         equipment.every((e) => r.equipment.includes(e as never)),
     ).map((r) => ({ ...r, ...statusAt(r.roomId, t, now) }));
     if (q.get('freeNow') === 'true') rooms = rooms.filter((r) => r.status === 'FREE');

@@ -69,6 +69,8 @@ export interface AppDeps {
   /** /demo/* controls (DEMO_MODE). Refused in prod. */
   demo?: boolean;
   limits?: Readonly<Record<Role, RoleLimits>>;
+  /** A booking starting within this many minutes may go one over maxActive. Unset = off. */
+  lastMinuteMinutes?: number;
   refreshTimeoutMs?: number;
   /** Feature flags (config.json `features`): on in dev, off in prod until approved. */
   features?: {

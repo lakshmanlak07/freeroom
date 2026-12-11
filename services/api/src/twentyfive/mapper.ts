@@ -72,6 +72,13 @@ const FEATURE_MAP: Record<string, Equipment> = {
   'assistive listening': 'hearingLoop',
   'sensory friendly': 'sensoryFriendly',
   'low stimulation': 'sensoryFriendly',
+  quiet: 'quiet',
+  'quiet room': 'quiet',
+  'natural light': 'naturalLight',
+  windows: 'naturalLight',
+  'movable furniture': 'movableFurniture',
+  'moveable furniture': 'movableFurniture',
+  'food allowed': 'foodAllowed',
 };
 
 const KNOWN_BUILDINGS = new Set(CAMPUS_BUILDINGS.map((b) => b.buildingId));

@@ -1,5 +1,12 @@
 /** Realistic UMass-like demo data for MSW (mirrors the API's seeded MockSource closely). */
-import { addDays, campusDay, campusLocalToUtc, cutoffAt, overlaps } from '@freeroom/domain';
+import {
+  addDays,
+  campusDay,
+  campusLocalToUtc,
+  cutoffAt,
+  overlaps,
+  roomTypeOf,
+} from '@freeroom/domain';
 import type {
   ClassItem,
   Equipment,
@@ -40,6 +47,10 @@ const EQUIP: Equipment[] = [
   'accessible',
   'hearingLoop',
   'sensoryFriendly',
+  'quiet',
+  'naturalLight',
+  'movableFurniture',
+  'foodAllowed',
 ];
 
 export const ROOMS: Room[] = BUILDINGS.flatMap((b) =>
@@ -53,7 +64,7 @@ export const ROOMS: Room[] = BUILDINGS.flatMap((b) =>
     lat: b.lat,
     lng: b.lng,
   })),
-);
+).map((r) => ({ ...r, type: roomTypeOf(r) }));
 
 const COURSES = [
   ['COMPSCI 220', 'Programming Methodology', 'Computer Science'],

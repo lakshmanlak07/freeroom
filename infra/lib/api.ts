@@ -76,6 +76,10 @@ export class Api extends Construct {
       FEATURE_REPORTS: String(!!props.features?.reports),
       FEATURE_ALERTS: String(!!props.features?.alerts),
       // Weekly fairness cap for students and tutors, in minutes (-c weeklyCapMinutes=360). Off by default.
+      // One booking over the active limit when it starts within N minutes (-c lastMinuteMinutes=30).
+      ...(this.node.tryGetContext('lastMinuteMinutes') && {
+        LAST_MINUTE_MINUTES: String(this.node.tryGetContext('lastMinuteMinutes')),
+      }),
       ...(this.node.tryGetContext('weeklyCapMinutes') && {
         WEEKLY_CAP_MINUTES: String(this.node.tryGetContext('weeklyCapMinutes')),
       }),

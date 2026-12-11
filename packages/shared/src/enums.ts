@@ -55,8 +55,17 @@ export const EquipmentSchema = z.enum([
   'accessible',
   'hearingLoop',
   'sensoryFriendly',
+  // Richer room details (FEATURE_BACKLOG 21)
+  'quiet',
+  'naturalLight',
+  'movableFurniture',
+  'foodAllowed',
 ]);
 export type Equipment = z.infer<typeof EquipmentSchema>;
+
+/** Room type filter (FEATURE_BACKLOG 22). */
+export const RoomTypeSchema = z.enum(['classroom', 'lectureHall', 'computerLab']);
+export type RoomType = z.infer<typeof RoomTypeSchema>;
 
 /** Status chip shown in search results (F1). */
 export const RoomStatusSchema = z.enum([

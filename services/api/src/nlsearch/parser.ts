@@ -25,6 +25,10 @@ const EQUIPMENT: [Equipment, RegExp][] = [
   ['accessible', /\b(?:accessib(?:le|ility)|wheelchair|ada)\b/],
   ['hearingLoop', /\b(?:hearing|induction) loops?\b/],
   ['sensoryFriendly', /\b(?:sensory|low[- ]stimulation)\b/],
+  // "quiet" is left out on purpose: people say it of any room, and few rooms are tagged with it.
+  ['naturalLight', /\b(?:daylight|natural light)\b/],
+  ['movableFurniture', /\bmove?able (?:furniture|chairs|tables|desks)\b/],
+  ['foodAllowed', /\bfood (?:allowed|ok|okay)\b/],
 ];
 // prettier-ignore
 const NUMBER_WORDS: Record<string, number> = {

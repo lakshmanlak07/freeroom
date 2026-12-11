@@ -25,7 +25,7 @@ import { ApiError } from '@/api/client';
 import { useAuth } from '@/auth/AuthProvider';
 import { ClaimDialog } from '@/components/ClaimDialog';
 import { EmptyState, Skeleton } from '@/components/EmptyState';
-import { EquipmentList } from '@/components/Equipment';
+import { EquipmentList, ROOM_TYPES } from '@/components/Equipment';
 import { FavouriteButton } from '@/components/FavouriteButton';
 import { ReserveSheet } from '@/components/ReserveSheet';
 import { useToast } from '@/components/Toast';
@@ -371,6 +371,7 @@ export function RoomPage() {
             {day === today && schedule.data && <StatusChip {...liveStatus(items, now, to)} />}
             <span className="inline-flex items-center gap-1 text-sm text-muted tabular">
               <Users className="size-4" aria-hidden /> {room.data.capacity} seats
+              {room.data.type && ` · ${ROOM_TYPES[room.data.type]}`}
             </span>
             {day === today &&
               items.map(

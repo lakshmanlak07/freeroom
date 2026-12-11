@@ -121,6 +121,10 @@ export function mockSpaces(): RawSpace[] {
           // A fixed few rooms, outside the seeded random sequence so nothing else shifts.
           ...(i % 4 === 0 ? [{ feature_name: 'Hearing Loop' }] : []),
           ...(i % 6 === 1 ? [{ feature_name: 'Sensory Friendly' }] : []),
+          ...(i % 3 === 2 ? [{ feature_name: 'Quiet' }] : []),
+          ...(i % 2 === 0 ? [{ feature_name: 'Natural Light' }] : []),
+          ...(i % 3 === 1 ? [{ feature_name: 'Movable Furniture' }] : []),
+          ...(i % 5 === 3 ? [{ feature_name: 'Food Allowed' }] : []),
         ],
       };
     });

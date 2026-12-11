@@ -1,5 +1,6 @@
-import { checkWeeklyCap, withWeeklyCap } from '../src/permissions';
+import { checkWeeklyCap, isLastMinute, withWeeklyCap } from '../src/permissions';
 import { campusWeekOf } from '../src/time';
+import { roomTypeOf } from '../src/validation';
 import { describe, expect, it } from 'vitest';
 import {
   bookingPausedUntil,
@@ -114,5 +115,18 @@ describe('weekly cap', () => {
       start: new Date('2026-11-16T05:00:00Z'),
       end: new Date('2026-11-23T05:00:00Z'),
     });
+  });
+});
+
+describe('room type and last-minute bookings', () => {
+  it('guesses the room type from computers, then seats', () => {
+    expect(roomTypeOf({ capacity: 200, equipment: ['computers'] })).toBe('computerLab');
+    expect(roomTypeOf({ capacity: 60, equipment: [] })).toBe('lectureHall');
+    expect(roomTypeOf({ capacity: 59, equipment: ['projector'] })).toBe('classroom');
+  });
+  it('last-minute means starting within the window, and off when no window is set', () => {
+    expect(isLastMinute(at(30), at(0), 30)).toBe(true);
+    expect(isLastMinute(at(31), at(0), 30)).toBe(false);
+    expect(isLastMinute(at(5), at(0), undefined)).toBe(false);
   });
 });

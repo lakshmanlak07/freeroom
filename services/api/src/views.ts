@@ -1,5 +1,5 @@
 /** Response projections. Allowlist-only so no PII can ride along (BR-5). */
-import { toReservationItem, type PublicUser } from '@freeroom/domain';
+import { roomTypeOf, toReservationItem, type PublicUser } from '@freeroom/domain';
 import type { ClassItem, ReservationDetail, Room } from '@freeroom/shared';
 import type { CatalogRoom } from './data/catalog';
 import { asInterval, type ReservationRecord } from './data/reservations';
@@ -14,6 +14,7 @@ export const publicRoom = (r: CatalogRoom): Room => ({
   name: r.name,
   capacity: r.capacity,
   equipment: r.equipment,
+  type: roomTypeOf(r),
   lat: r.lat,
   lng: r.lng,
 });

@@ -7,6 +7,7 @@ import {
   ApproveModeSchema,
   ClaimStatusSchema,
   EquipmentSchema,
+  RoomTypeSchema,
   ReleaseReasonSchema,
   ReservationEventTypeSchema,
   ReservationStatusSchema,
@@ -98,6 +99,7 @@ export const RoomSchema = z.object({
   name: z.string(),
   capacity: z.number().int(),
   equipment: z.array(EquipmentSchema),
+  type: RoomTypeSchema.optional(),
   lat: z.number(),
   lng: z.number(),
 });
@@ -119,6 +121,7 @@ export const RoomSearchQuerySchema = z.object({
   building: Id.optional(),
   minCapacity: z.coerce.number().int().min(1).optional(),
   equipment: csv(EquipmentSchema).optional(),
+  type: RoomTypeSchema.optional(),
   freeFrom: IsoDateTime.optional(),
   freeTo: IsoDateTime.optional(),
   freeNow: z

@@ -143,3 +143,40 @@ describe('weekly cap (240 minutes for students and tutors)', () => {
     expect(still.body.isMine).toBe(true);
   });
 });
+
+describe('room type filter and last-minute bookings', () => {
+  it('GET /rooms?type= returns only that type, and every room says its type', async () => {
+    const all = (await t.req('student1', 'GET', '/rooms')).body.rooms as {
+      type: string;
+      capacity: number;
+      equipment: string[];
+    }[];
+    const labs = (await t.req('student1', 'GET', '/rooms?type=computerLab')).body.rooms;
+    expect(labs.length).toBeGreaterThan(0);
+    expect(labs.length).toBe(all.filter((r) => r.equipment.includes('computers')).length);
+    const halls = (await t.req('student1', 'GET', '/rooms?type=lectureHall')).body.rooms;
+    expect(halls.every((r: { capacity: number }) => r.capacity >= 60)).toBe(true);
+    expect((await t.req('student1', 'GET', '/rooms?type=castle')).status).toBe(400);
+  });
+
+  it('a booking starting within 30 minutes may go one over the limit, and only one', async () => {
+    const lm = await setupTestApp({ now: NOW, deps: { lastMinuteMinutes: 30 } });
+    const free = (await getCatalog(lm.db, NOW.getTime())).rooms.map((r) => r.roomId);
+    const book = (start: string, end: string) => lm.reserve('student1', free.pop()!, start, end);
+    expect((await book(at('14:00'), at('15:00'))).status).toBe(201);
+    expect((await book(at('15:00'), at('16:00'))).status).toBe(201); // student limit: 2
+    expect((await book(at('13:00'), at('14:00'))).body.error.code).toBe('QUOTA_EXCEEDED');
+    expect((await book(at('12:30'), at('13:30'))).status).toBe(201); // starts in 30 minutes
+    expect((await book(at('12:15'), at('12:45'))).body.error.code).toBe('QUOTA_EXCEEDED');
+    // Rule off (the default): no extra booking.
+    const off = await setupTestApp({ now: NOW });
+    const rest = (await getCatalog(off.db, NOW.getTime())).rooms.map((r) => r.roomId);
+    const plain = (start: string, end: string) => off.reserve('student1', rest.pop()!, start, end);
+    expect((await plain(at('14:00'), at('15:00'))).status).toBe(201);
+    expect((await plain(at('15:00'), at('16:00'))).status).toBe(201);
+    expect((await plain(at('12:15'), at('12:45'))).body.error).toMatchObject({
+      code: 'QUOTA_EXCEEDED',
+      details: { maxActive: 2 },
+    });
+  });
+});

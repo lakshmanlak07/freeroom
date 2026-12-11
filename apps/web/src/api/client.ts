@@ -57,6 +57,7 @@ export interface RoomSearchParams {
   building?: string;
   minCapacity?: number;
   equipment?: string[];
+  type?: string;
   freeNow?: boolean;
   freeFrom?: string;
   freeTo?: string;

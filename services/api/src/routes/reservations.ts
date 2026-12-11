@@ -13,6 +13,7 @@ import {
   cutoffAt,
   findClassConflicts,
   initialStatusOnCreate,
+  isLastMinute,
   transitionReservation,
   validateReservationRequest,
   type ClassEvent,
@@ -223,7 +224,9 @@ export function reservationRoutes(ctx: Ctx) {
     const response = reservationDetail(rec, user, user.userId, now);
     const outcome = await createReservation(ctx.db, {
       rec,
-      maxActive: limits[user.role].maxActive,
+      // Last-minute bookings (FEATURE_BACKLOG 32): one over the limit, only when the rule is set.
+      maxActive:
+        limits[user.role].maxActive + (isLastMinute(iv.start, now, ctx.lastMinuteMinutes) ? 1 : 0),
       idempotency: { userId: user.userId, key, requestHash, status: 201, body: response },
       now,
     });

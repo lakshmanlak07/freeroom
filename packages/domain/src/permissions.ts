@@ -83,3 +83,11 @@ export const checkWeeklyCap = (bookedMinutes: number, addMinutes: number, cap?: 
   cap === undefined || bookedMinutes + addMinutes <= cap
     ? ok()
     : err('QUOTA_EXCEEDED', { maxWeeklyMinutes: cap, bookedMinutes });
+
+/**
+ * Last-minute bookings (FEATURE_BACKLOG 32): a booking that starts within `minutes` from now may
+ * go one over the active-booking limit, so an empty room is not locked away by a quota.
+ * `minutes` undefined = the rule is off.
+ */
+export const isLastMinute = (start: Date, now: Date, minutes?: number): boolean =>
+  minutes !== undefined && start.getTime() - now.getTime() <= minutes * 60_000;

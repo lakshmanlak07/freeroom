@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '@/auth/AuthProvider';
 import { EmptyState, Skeleton } from '@/components/EmptyState';
-import { EQUIPMENT } from '@/components/Equipment';
+import { EQUIPMENT, ROOM_TYPES } from '@/components/Equipment';
 import { useFavourites } from '@/components/FavouriteButton';
 import { RoomCard } from '@/components/RoomCard';
 import { PeopleInput } from '@/components/PeopleInput';
@@ -59,6 +59,7 @@ export function SearchPage() {
     building: get('building') || undefined,
     minCapacity: Number(get('minCapacity')) || undefined,
     equipment,
+    type: get('type') in ROOM_TYPES ? get('type') : undefined,
     freeNow: get('freeNow') === '1',
     ...(windowValid && {
       freeFrom: campusLocalToUtc(`${date}T${from}`).toISOString(),
@@ -219,6 +220,21 @@ export function SearchPage() {
               <option value="60">1 hour</option>
               <option value="120">2 hours</option>
               <option value="180">3 hours</option>
+            </select>
+          </label>
+          <label className="text-sm font-medium">
+            Room type
+            <select
+              className={`${inputClass} mt-1`}
+              value={get('type')}
+              onChange={(e) => set({ type: e.target.value || null })}
+            >
+              <option value="">Any type</option>
+              {Object.entries(ROOM_TYPES).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
             </select>
           </label>
           <div className="flex items-end">
