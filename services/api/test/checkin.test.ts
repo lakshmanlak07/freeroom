@@ -257,3 +257,32 @@ describe('search: free for at least N minutes', () => {
     expect((await t.req('student1', 'GET', '/rooms?minFreeMinutes=5')).status).toBe(400);
   });
 });
+
+describe('no-show strikes', () => {
+  it('3 no-shows in 30 days pause new bookings for 7 days; existing rules resume after', async () => {
+    const user = await newUser();
+    for (const h of [18, 19, 20]) {
+      setClock(`${h - 1}:30`);
+      expect((await t.reserve(user, room(), at(`${h}:00`), at(`${h}:30`))).status).toBe(201);
+      setClock(`${h}:15`);
+      await sweep(t.db, t.clock.now, { noShow: true });
+    }
+    const blocked = await t.reserve(user, room(), at('21:00'), at('21:30'));
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error).toMatchObject({
+      code: 'QUOTA_EXCEEDED',
+      details: { pausedUntil: '2026-11-23T20:15:00.000Z' },
+    });
+    // Someone with fewer strikes is not affected.
+    expect((await t.reserve(await newUser(), room(), at('21:00'), at('21:30'))).status).toBe(201);
+
+    t.clock.now = new Date('2026-11-23T20:15:00.000Z');
+    const again = await t.reserve(
+      user,
+      room(),
+      '2026-11-23T21:00:00.000Z',
+      '2026-11-23T21:30:00.000Z',
+    );
+    expect(again.status).toBe(201);
+  });
+});

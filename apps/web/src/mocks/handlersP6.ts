@@ -124,6 +124,9 @@ if (mine) {
 const roomReports: { roomId: string; kind: string; at: string }[] = [];
 
 export const handlersP6 = [
+  http.post('*/calendar-feed', () =>
+    HttpResponse.json({ token: 'mock-feed-token-0000000' }, { status: 201 }),
+  ),
   http.get('*/rooms/:roomId/reports', ({ params }) => {
     const mine = roomReports.filter((x) => x.roomId === params.roomId);
     const kinds = [...new Set(mine.map((x) => x.kind))];

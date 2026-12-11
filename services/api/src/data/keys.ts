@@ -63,6 +63,15 @@ export const keys = {
     PK: `${t()}USER#${id}`,
     SK: `RATE#${bucket}#${window}`,
   }),
+  /** One item per no-show (features.checkIn), in the user's partition; TTL'd after the window. */
+  strike: (id: string, atIso: string, resId: string) => ({
+    PK: `${t()}USER#${id}`,
+    SK: `STRIKE#${atIso}#${resId}`,
+  }),
+  strikeSk: (atIso: string) => `STRIKE#${atIso}`,
+  /** Calendar subscription: only the SHA-256 of the token is stored; the ref lets the owner rotate it. */
+  calendarFeed: (tokenHash: string) => ({ PK: `${t()}CALFEED#${tokenHash}`, SK: 'FEED' }),
+  calendarFeedRef: (userId: string) => ({ PK: `${t()}USER#${userId}`, SK: 'CALFEED' }),
   /** Group invites: only the SHA-256 of the token is ever stored. */
   invite: (tokenHash: string) => ({ PK: `${t()}INVITE#${tokenHash}`, SK: 'INVITE' }),
   /** The one active invite link of a reservation (creating a new one revokes the old). */

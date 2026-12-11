@@ -70,7 +70,10 @@ const VTIMEZONE = [
   'END:VTIMEZONE',
 ];
 
-export function buildIcs(e: IcsEvent): string {
+export const buildIcs = (e: IcsEvent) => buildCalendar([e]);
+
+/** One calendar with any number of events (a single invite, or a subscription feed). */
+export function buildCalendar(events: readonly IcsEvent[], name?: string): string {
   const nyc = currentTimeZone() === 'America/New_York';
   const lines = [
     'BEGIN:VCALENDAR',
@@ -78,7 +81,16 @@ export function buildIcs(e: IcsEvent): string {
     'PRODID:-//FreeRoom//Campus Rooms//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
+    ...(name ? [`X-WR-CALNAME:${escapeText(name)}`] : []),
     ...(nyc ? VTIMEZONE : []),
+    ...events.flatMap((e) => vevent(e, nyc)),
+    'END:VCALENDAR',
+  ];
+  return `${lines.map(fold).join('\r\n')}\r\n`;
+}
+
+function vevent(e: IcsEvent, nyc: boolean): string[] {
+  return [
     'BEGIN:VEVENT',
     `UID:${e.uid}`,
     `SEQUENCE:${e.sequence}`,
@@ -99,7 +111,5 @@ export function buildIcs(e: IcsEvent): string {
     `DESCRIPTION:${escapeText(`${e.summary} starts in 15 minutes`)}`,
     'END:VALARM',
     'END:VEVENT',
-    'END:VCALENDAR',
   ];
-  return `${lines.map(fold).join('\r\n')}\r\n`;
 }

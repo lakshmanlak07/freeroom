@@ -282,3 +282,38 @@ export async function listJoined(db: Db, userId: string, now: Date) {
   const nowIso = now.toISOString();
   return recs.filter((r): r is ReservationRecord => !!r && r.end > nowIso);
 }
+
+/**
+ * Calendar subscription (FEATURE_BACKLOG 45): one private feed link per user. Only SHA-256(token)
+ * is stored. `token: null` revokes; a new token replaces the old one in the same transaction.
+ */
+export async function setCalendarFeed(db: Db, userId: string, token: string | null) {
+  const ref = await db.doc.send(
+    new GetCommand({
+      TableName: db.table,
+      Key: keys.calendarFeedRef(userId),
+      ConsistentRead: true,
+    }),
+  );
+  const old = ref.Item?.tokenHash as string | undefined;
+  const tokenHash = token ? hashInviteToken(token) : null;
+  const items: TxItem[] = [
+    ...(old ? [{ Delete: { TableName: db.table, Key: keys.calendarFeed(old) } }] : []),
+    tokenHash
+      ? { Put: { TableName: db.table, Item: { ...keys.calendarFeedRef(userId), tokenHash } } }
+      : { Delete: { TableName: db.table, Key: keys.calendarFeedRef(userId) } },
+    ...(tokenHash
+      ? [{ Put: { TableName: db.table, Item: { ...keys.calendarFeed(tokenHash), userId } } }]
+      : []),
+  ];
+  await db.doc.send(new TransactWriteCommand({ TransactItems: items }));
+}
+
+/** The user a feed token belongs to, or null (unknown and revoked look the same). */
+export async function resolveCalendarFeed(db: Db, token: string): Promise<string | null> {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
+  const r = await db.doc.send(
+    new GetCommand({ TableName: db.table, Key: keys.calendarFeed(hashInviteToken(token)) }),
+  );
+  return (r.Item?.userId as string | undefined) ?? null;
+}

@@ -10,6 +10,7 @@ import {
   type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import {
+  STRIKE_WINDOW_DAYS,
   coveringSlots,
   earlyEnd,
   enumerateSlots,
@@ -609,6 +610,19 @@ async function sweeperRelease(
             },
           },
           quotaRemove(db, rec.ownerId, rec.id),
+          ...(noShow
+            ? [
+                {
+                  Put: {
+                    TableName: db.table,
+                    Item: {
+                      ...keys.strike(rec.ownerId, nowIso, rec.id),
+                      ttl: ttlFrom(now, STRIKE_WINDOW_DAYS + 1),
+                    },
+                  },
+                } satisfies TxItem,
+              ]
+            : []),
           eventPut(
             db,
             rec.id,
@@ -872,4 +886,18 @@ export async function extendReservation(
     throw new AppError('SLOT_TAKEN', 'That time is contended; try again');
   }
   return false;
+}
+
+/** When this user's no-shows of the last 30 days happened (no-show strikes). */
+export async function listStrikes(db: Db, userId: string, now: Date): Promise<Date[]> {
+  const from = new Date(now.getTime() - STRIKE_WINDOW_DAYS * 86_400_000).toISOString();
+  const items = await queryAll(db, {
+    KeyConditionExpression: 'PK = :p AND SK BETWEEN :a AND :z',
+    ExpressionAttributeValues: {
+      ':p': keys.userPk(userId),
+      ':a': keys.strikeSk(from),
+      ':z': keys.strikeSk('\uffff'),
+    },
+  });
+  return items.map((i) => new Date(String(i.SK).split('#')[1]!));
 }

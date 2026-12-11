@@ -68,3 +68,23 @@ export function canExtend(res: CheckInRes, newEnd: Date, now: Date, maxMinutes: 
   }
   return ok();
 }
+
+export const STRIKE_LIMIT = 3;
+export const STRIKE_WINDOW_DAYS = 30;
+export const STRIKE_PAUSE_DAYS = 7;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
+/**
+ * No-show strikes (FEATURE_BACKLOG 4): three no-shows inside 30 days pause NEW bookings for
+ * 7 days, counted from the latest no-show. Returns when the pause ends, or null when not paused.
+ * Existing bookings are never touched.
+ */
+export function bookingPausedUntil(strikes: readonly Date[], now: Date): Date | null {
+  const recent = strikes
+    .map((s) => s.getTime())
+    .filter((s) => s <= now.getTime() && now.getTime() - s < STRIKE_WINDOW_DAYS * DAY_MS)
+    .sort((a, b) => b - a);
+  if (recent.length < STRIKE_LIMIT) return null;
+  const until = new Date(recent[0]! + STRIKE_PAUSE_DAYS * DAY_MS);
+  return now < until ? until : null;
+}

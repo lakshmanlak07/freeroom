@@ -26,6 +26,7 @@ import {
   DemoStatusSchema,
   MyClaimsResponseSchema,
   ReservationEventsResponseSchema,
+  CalendarFeedResponseSchema,
   InviteCreateResponseSchema,
   InvitePreviewSchema,
   RouteResponseSchema,
@@ -238,6 +239,14 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
       a.download = fileName;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+    /** New private subscription link for calendar apps; the previous one stops working. */
+    createCalendarFeed: async () => {
+      const { token } = await request('POST', '/calendar-feed', CalendarFeedResponseSchema);
+      return new URL(
+        `${baseUrl.replace(/\/$/, '')}/calendar-feeds/${token}/feed.ics`,
+        location.origin,
+      ).href;
     },
     /** Public calendar file for an invite (works signed out). */
     inviteCalendarUrl: (token: string) =>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bookingPausedUntil,
   canCheckIn,
   canEndEarly,
   canExtend,
@@ -66,5 +67,18 @@ describe('extend', () => {
     expect(code(canExtend(res, at(70), at(30), 120))).toBe('INVALID_SLOT_BOUNDARY');
     expect(code(canExtend(res, at(135), at(30), 120))).toBe('DURATION_EXCEEDED');
     expect(code(canExtend(res, at(90), at(60), 120))).toBe('IN_PAST');
+  });
+});
+
+describe('no-show strikes', () => {
+  const day = (n: number) => new Date(start.getTime() + n * 1440 * MIN);
+  it('3 no-shows in 30 days pause new bookings for 7 days from the latest', () => {
+    expect(bookingPausedUntil([day(0), day(1)], day(2))).toBeNull();
+    expect(bookingPausedUntil([day(0), day(1), day(2)], day(2))).toEqual(day(9));
+    expect(bookingPausedUntil([day(0), day(1), day(2)], day(9))).toBeNull(); // pause over
+  });
+  it('a no-show older than 30 days does not count', () => {
+    expect(bookingPausedUntil([day(0), day(29), day(30)], day(30))).toBeNull();
+    expect(bookingPausedUntil([day(1), day(29), day(30)], day(30))).toEqual(day(37));
   });
 });

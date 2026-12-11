@@ -1,6 +1,7 @@
 import {
   DEFAULT_ROLE_LIMITS,
   addDays,
+  bookingPausedUntil,
   can,
   canCheckIn,
   canConfirm,
@@ -16,7 +17,7 @@ import {
   type Interval,
   type Result,
 } from '@freeroom/domain';
-import { campusDayStart, campusDaysOf } from '../tenantTime';
+import { campusDayStart, campusDaysOf, formatCampus } from '../tenantTime';
 import { currentTenant } from '../tenantContext';
 import {
   CreateReservationRequestSchema,
@@ -42,6 +43,7 @@ import {
   runLate,
   getReservation,
   listReservationEvents,
+  listStrikes,
   listUserReservations,
   type ReservationRecord,
 } from '../data/reservations';
@@ -143,6 +145,17 @@ export function reservationRoutes(ctx: Ctx) {
     }
 
     const now = ctx.now();
+    if (ctx.features?.checkIn) {
+      // ponytail: read, then create. A race lets one extra booking through; fine for a nudge.
+      const until = bookingPausedUntil(await listStrikes(ctx.db, user.userId, now), now);
+      if (until) {
+        throw new AppError(
+          'QUOTA_EXCEEDED',
+          `Three missed check-ins in 30 days: new bookings are paused until ${formatCampus(until, 'EEE MMM d, h:mm a')}`,
+          { pausedUntil: until.toISOString() },
+        );
+      }
+    }
     const iv = { start: new Date(body.start), end: new Date(body.end) };
     const room = (await getCatalog(ctx.db, now.getTime())).rooms.find(
       (x) => x.roomId === body.roomId,

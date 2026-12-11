@@ -2,7 +2,7 @@ import type { Equipment, RoomSearchQuery } from '@freeroom/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { RotateCcw, SearchX, SlidersHorizontal, Star, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '@/auth/AuthProvider';
 import { EmptyState, Skeleton } from '@/components/EmptyState';
 import { EQUIPMENT } from '@/components/Equipment';
@@ -82,6 +82,7 @@ export function SearchPage() {
 
   const q = get('q').trim().toLowerCase();
   const favourites = useFavourites();
+  const navigate = useNavigate();
   const favOnly = get('fav') === '1'; // device-only list, so this filter never reaches the API
   const results = useMemo(
     () =>
@@ -319,10 +320,22 @@ export function SearchPage() {
               : `${results.length} room${results.length === 1 ? '' : 's'}`}
             {rooms.isFetching && !rooms.isLoading && ' · refreshing'}
           </p>
+          {/* One tap: the first free room in the current order (nearest or longest free). */}
+          <Button
+            size="sm"
+            className="ml-auto"
+            disabled={!results.some((r) => r.status === 'FREE')}
+            onClick={() =>
+              navigate(
+                `/rooms/${encodeURIComponent(results.find((r) => r.status === 'FREE')!.roomId)}`,
+              )
+            }
+          >
+            Find me a room
+          </Button>
           <Button
             variant={favOnly ? 'default' : 'outline'}
             size="sm"
-            className="ml-auto"
             aria-pressed={favOnly}
             onClick={() => set({ fav: favOnly ? null : '1' })}
           >

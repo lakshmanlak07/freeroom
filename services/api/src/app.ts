@@ -129,7 +129,8 @@ const PUBLIC_READ = (method: string, path: string) =>
   (path === '/buildings' ||
     path === '/rooms' ||
     /^\/rooms\/[^/]+(\/schedule)?$/.test(path) ||
-    /^\/invites\/[^/]+(\/calendar\.ics)?$/.test(path)); // invite previews work signed out
+    /^\/invites\/[^/]+(\/calendar\.ics)?$/.test(path) || // invite previews work signed out
+    /^\/calendar-feeds\/[^/]+\/feed\.ics$/.test(path)); // calendar apps send no credentials
 /** Writes a PREVIEW campus still accepts (BR-12): account upkeep only. */
 const PREVIEW_ALLOWED = (method: string, path: string) =>
   (method === 'POST' && path === '/register') ||

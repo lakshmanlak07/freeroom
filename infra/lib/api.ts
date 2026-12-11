@@ -170,7 +170,9 @@ export class Api extends Construct {
       '/rooms/{roomId}',
       '/rooms/{roomId}/schedule',
       // Group invites: the public preview + calendar file work signed out (safe fields only).
-      ...(props.features?.invites ? ['/invites/{token}', '/invites/{token}/calendar.ics'] : []),
+      ...(props.features?.invites
+        ? ['/invites/{token}', '/invites/{token}/calendar.ics', '/calendar-feeds/{token}/feed.ics']
+        : []),
     ]) {
       this.httpApi.addRoutes({ path, methods: [GET], integration: api });
     }

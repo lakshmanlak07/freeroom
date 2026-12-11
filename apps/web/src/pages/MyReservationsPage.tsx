@@ -67,6 +67,35 @@ export function Pill({ status }: { status: string }) {
 const roomName = (roomId: string) => roomId.replace('-', ' ');
 const explain = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong');
 
+/** Calendar subscription (features.invites): copies a private feed link for a calendar app. */
+function CalendarFeedButton() {
+  const on = useFeature('invites');
+  const { api } = useAuth();
+  const toast = useToast();
+  const feed = useMutation({
+    mutationFn: async () => navigator.clipboard.writeText(await api.createCalendarFeed()),
+    onSuccess: () =>
+      toast({
+        tone: 'success',
+        title: 'Calendar link copied',
+        body: 'Add it in your calendar app as a subscription. Anyone with the link can see your bookings. Making a new link turns the old one off.',
+      }),
+    onError: (e) => toast({ tone: 'error', title: 'Couldn’t make the link', body: explain(e) }),
+  });
+  if (!on) return null;
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className="mt-3 text-ink"
+      onClick={() => feed.mutate()}
+      disabled={feed.isPending}
+    >
+      Subscribe in my calendar
+    </Button>
+  );
+}
+
 export function MyReservationsPage() {
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
   const [history, setHistory] = useState<ReservationDetail | null>(null);
@@ -77,6 +106,7 @@ export function MyReservationsPage() {
         <p className="text-white/90">
           Confirm between 24h and 4h before start — or it’s released automatically.
         </p>
+        <CalendarFeedButton />
       </section>
       <div className="space-y-8 px-4 py-6 md:px-8">
         <div
@@ -200,6 +230,7 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
 
   // Check-in, running late, +30 min, end now (features.checkIn). The server re-checks everything.
   const checkInOn = useFeature('checkIn') && r.status === 'CONFIRMED';
+  const reportsOn = useFeature('reports') && r.status === 'CONFIRMED';
   const end = new Date(r.end);
   const live = { status: r.status, start, end, checkedInAt: r.checkedInAt ?? null };
   const near = now >= checkInOpensAt(start) && now < end;
@@ -209,6 +240,9 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
     onSuccess: () => (void haptic('success'), toast({ tone: 'success', title: done }), refresh()),
     onError: (e: unknown) => toast({ tone: 'error', title: failed, body: explain(e) }),
   });
+  const report = useMutation(
+    action(() => api.reportRoom(r.roomId, 'OCCUPIED'), 'Reported. Thanks', 'Couldn’t report'),
+  );
   const checkIn = useMutation(action(() => api.checkIn(r.id), 'Checked in', 'Couldn’t check in'));
   const late = useMutation(
     action(() => api.runningLate(r.id), 'We’ll hold the room a little longer', 'Couldn’t do that'),
@@ -401,6 +435,29 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
           <History className="size-4" aria-hidden /> History
         </Button>
       </div>
+      {reportsOn && near && (
+        <details className="basis-full text-sm text-muted">
+          <summary className="cursor-pointer font-medium text-ink">Someone’s in my room?</summary>
+          <ol className="mt-2 list-decimal space-y-1 pl-5">
+            <li>Show them this booking: {fmtRange(r.start, r.end)}.</li>
+            <li>
+              Try: “Hi, I have this room booked until the end of the slot. Could you wrap up?”
+            </li>
+            <li>A class always comes first. If a class is running, pick another room.</li>
+            <li>
+              Still stuck? Tell other students the room is taken.{' '}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => report.mutate()}
+                disabled={report.isPending}
+              >
+                Report room as occupied
+              </Button>
+            </li>
+          </ol>
+        </details>
+      )}
       {inviting && (
         <Suspense fallback={null}>
           <InviteSheet

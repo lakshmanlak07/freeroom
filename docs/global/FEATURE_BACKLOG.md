@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-08 · **Companion to:** [PRD-GLOBAL.md](PRD-GLOBAL.md)
 
-These are proposals, not commitments. **11 of the 50 are built (§0); 39 are not.** Each idea is tagged with the evidence behind it:
+These are proposals, not commitments. **15 of the 50 are built (§0); 35 are not.** Each idea is tagged with the evidence behind it:
 
 - **[C]** a competitor or similar product ships it
 - **[U]** users ask for it or complain about the gap
@@ -15,7 +15,7 @@ Limits of the research: Reddit threads and app-store review text could not be re
 
 ---
 
-## 0. What is built (2026-12-08)
+## 0. What is built (2026-12-10)
 
 All of it is on branch `claude/freeroom-global-expansion-4e51c3`, tested, and **off in prod**: each server feature sits behind a flag that is on in dev only (`-c features=…,checkIn,reports` turns it on).
 
@@ -24,18 +24,24 @@ All of it is on branch `claude/freeroom-global-expansion-4e51c3`, tested, and **
 | 1 | QR check-in | `checkIn` | `POST /reservations/:id/check-in`, from 10 minutes before start until the end. Owner or an invited attendee. The door QR opens the room page, which shows a one-tap check-in banner | The QR is a link to the room, not a secret. Checking in does not prove you are at the door |
 | 2 | Auto-release on no-show | `checkIn` | The sweeper releases a confirmed booking nobody checked in to at start + 15 minutes (`releaseReason: NO_SHOW`) and notifies the owner and attendees | Nobody "waiting" is told: alerts (14) are not built |
 | 3 | End early | `checkIn` | `POST …/end-early` ends the booking at the next 15-minute boundary, frees the remaining slots and the quota | |
+| 4 | No-show strikes | `checkIn` | Each no-show release writes a strike. Three in 30 days make `POST /reservations` answer `QUOTA_EXCEEDED` with `pausedUntil`, for 7 days from the latest no-show | Existing bookings are untouched. No screen shows the strike count before the pause |
 | 5 | "Running late" hold | `checkIn` | `POST …/running-late`, once per booking, before start + 15: release moves to start + 30 | 15 extra minutes, not 10 |
 | 7 | Door QR poster | none | `/poster/:roomId`, printable | One room at a time. No bulk print for admins |
 | 8 | "Is this room really free?" | `reports` | `POST/GET /rooms/:id/reports`: "someone's in here" and "door is locked", shown as counts on the room page for 60 minutes | 60 minutes, not 30. Room page only: search results and the map do not show reports yet |
+| 9 | "Someone is in my room" | `reports` | On a booking in progress: show the booking, a polite script, a reminder that classes come first, and a "report room as occupied" button | The report is the anonymous count from 8. Nobody is called |
 | 11 | Room problem reports | `reports` | "something's broken" (shown for 7 days) and "needs cleaning" (1 day), as counts | Not sent to a Campus Admin (no admin console yet, Prompt 11) |
 | 13 | Favourite rooms | none | A star on every room and a Favourites filter. Kept on the device only | Rooms only, not buildings. Not synced between devices |
 | 15 | "Free for how long" filter | none | `minFreeMinutes` on `GET /rooms` and a "Free for at least" filter. Sorting by longest free block already existed | |
+| 18 | "Just find me a room" | none | One button on search opens the first free room in the current order | Uses the search order (nearest or longest free), not your usual group size |
 | 28 | Extend my booking | `checkIn` | `POST …/extend`: adds time in one transaction that re-checks classes (BR-1) and locks every added slot (BR-8). The role's maximum length still applies | |
 | 38 | Door display mode | none | `/door/:roomId`: full-screen free / class / reserved, what is next, and the QR. Public, shows no names | Polls every 10 seconds. No e-ink layout |
+| 45 | Calendar subscription | `invites` | `POST /calendar-feed` makes a private link, `GET /calendar-feeds/:token/feed.ics` lists upcoming bookings I own or joined. Only the token's hash is stored; a new link or `DELETE` turns the old one off; account deletion removes it | The tenant comes from the host name, so it needs per-campus host names when deployed. No Google or Outlook sync API |
+
+**Walk-up booking (30)** needed no new code: the door QR opens the room page, and its "reserve the next free hour" button already does this. It is not counted above.
 
 **Before turning `checkIn` on in prod:** auto-release changes what a confirmed booking means, so it needs the owner's approval and a line in `docs/PRD.md` (which this work did not touch). Print the door posters first, or every booking will be released.
 
-**Not built: the other 39.** The largest are alerts (14), recurring bookings (26), waitlist (27), weekly caps (31), calendar subscription (45), the LibCal connector (48), sensor occupancy (36), accessibility data (39–43) and analytics (50). No-show strikes (4), "people here now" (37) and walk-up booking (30) are now small, because check-in exists.
+**Not built: the other 35.** The largest are alerts (14), recurring bookings (26), waitlist (27), weekly caps (31), calendar subscription (45), the LibCal connector (48), sensor occupancy (36), accessibility data (39–43) and analytics (50). "People here now" (37) is now small, because check-in exists.
 
 ---
 

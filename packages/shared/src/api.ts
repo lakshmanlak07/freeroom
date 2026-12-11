@@ -413,6 +413,10 @@ export const InviteCreateResponseSchema = z.object({
 });
 export type InviteCreateResponse = z.infer<typeof InviteCreateResponseSchema>;
 
+/** POST /calendar-feed: the secret part of my calendar subscription link. */
+export const CalendarFeedResponseSchema = z.object({ token: z.string() });
+export type CalendarFeedResponse = z.infer<typeof CalendarFeedResponseSchema>;
+
 /** GET /invites/:token — public and safe: aliases, room, time; never ids or contact (BR-5). */
 export const InvitePreviewSchema = z.object({
   roomId: Id,
