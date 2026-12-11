@@ -123,4 +123,23 @@ describe('weekly cap (240 minutes for students and tutors)', () => {
     const f2 = await t.reserve('faculty1', room(), at('13:00', 17), at('17:00', 17));
     expect([f1.status, f2.status]).toEqual([201, 201]);
   });
+
+  it('a transferred booking counts against the new owner too', async () => {
+    const mine = await t.reserve('student1', room(), at('15:00', 18), at('18:00', 18));
+    const theirs = await t.reserve('faculty1', room(), at('15:00', 19), at('17:00', 19));
+    expect([mine.status, theirs.status]).toEqual([201, 201]); // student1: 180 of 240
+    const c = await t.req('student1', 'POST', `/reservations/${theirs.body.id}/claims`, {
+      partySize: 2,
+    });
+    expect(c.status).toBe(201);
+    const res = await t.req('faculty1', 'POST', `/claims/${c.body.claimId}/approve`, {
+      mode: 'TRANSFER',
+    });
+    expect(res.body.error).toMatchObject({
+      code: 'QUOTA_EXCEEDED',
+      details: { maxWeeklyMinutes: 240, bookedMinutes: 180 },
+    });
+    const still = await t.req('faculty1', 'GET', `/reservations/${theirs.body.id}`);
+    expect(still.body.isMine).toBe(true);
+  });
 });

@@ -11,6 +11,7 @@ import {
   canSubmitClaim,
   checkOpenClaims,
   checkQuota,
+  checkWeeklyCap,
   type Actor,
   type RoleLimits,
 } from '@freeroom/domain';
@@ -19,7 +20,9 @@ import { randomUUID } from 'node:crypto';
 import { AppError } from '../errors';
 import { queryAll, ttlFrom, type Db, type Item } from './db';
 import { keys } from './keys';
+import { campusWeekOf } from '../tenantTime';
 import {
+  bookedMinutes,
   eventPut,
   getReservation,
   jitter,
@@ -373,6 +376,19 @@ export async function approveClaim(
       );
       if (!qv.ok)
         throw new AppError(qv.code, 'Requester is at their reservation limit', qv.details);
+      // Same weekly cap as POST /reservations: a transfer is a booking for the requester.
+      const cap = (input.limits ?? DEFAULT_ROLE_LIMITS)[requester?.role ?? 'STUDENT']
+        .maxWeeklyMinutes;
+      if (cap !== undefined) {
+        const start = new Date(res.start);
+        const wv = checkWeeklyCap(
+          await bookedMinutes(db, claim.requesterId, campusWeekOf(start)),
+          (Date.parse(res.end) - start.getTime()) / 60_000,
+          cap,
+        );
+        if (!wv.ok)
+          throw new AppError(wv.code, 'Requester is at their weekly booking limit', wv.details);
+      }
       items.push(
         eventPut(
           db,
