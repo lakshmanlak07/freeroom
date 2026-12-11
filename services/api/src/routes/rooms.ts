@@ -263,9 +263,16 @@ export function roomRoutes(ctx: Ctx) {
         ...dayData.flatMap((d) =>
           d.classes.filter((x) => overlaps(x, iv)).map((x) => classItem(x, room)),
         ),
-        ...active.map((x) =>
-          reservationItem(x, owners.get(x.ownerId) ?? UNKNOWN_OWNER, viewer, now),
-        ),
+        ...active.map((x) => ({
+          ...reservationItem(x, owners.get(x.ownerId) ?? UNKNOWN_OWNER, viewer, now),
+          // People here now (backlog 37): the checked-in group's size. A number, no names.
+          ...(ctx.features?.checkIn &&
+          x.checkedInAt &&
+          new Date(x.start) <= now &&
+          now < new Date(x.end)
+            ? { peopleHere: x.partySize }
+            : {}),
+        })),
       ].sort((a, b) => a.start.localeCompare(b.start)),
       staleness: { lastSyncedAt: synced.includes(null) ? null : (synced as string[]).sort()[0]! },
     };

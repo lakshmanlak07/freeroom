@@ -43,6 +43,7 @@ export const ReservationEventTypeSchema = z.enum([
   'RUNNING_LATE',
   'ENDED_EARLY',
   'EXTENDED',
+  'SHORTENED',
 ]);
 export type ReservationEventType = z.infer<typeof ReservationEventTypeSchema>;
 
@@ -52,6 +53,8 @@ export const EquipmentSchema = z.enum([
   'computers',
   'outlets',
   'accessible',
+  'hearingLoop',
+  'sensoryFriendly',
 ]);
 export type Equipment = z.infer<typeof EquipmentSchema>;
 

@@ -8,6 +8,7 @@ import {
   canEndEarly,
   canExtend,
   canRunLate,
+  canShrink,
   cutoffAt,
   findClassConflicts,
   initialStatusOnCreate,
@@ -45,6 +46,7 @@ import {
   listReservationEvents,
   listStrikes,
   listUserReservations,
+  shrinkReservation,
   type ReservationRecord,
 } from '../data/reservations';
 import { getCatalog } from '../data/catalog';
@@ -386,6 +388,18 @@ function checkInRoutes(
     const now = ctx.now();
     guard(canEndEarly(view(rec), now));
     if (!(await endEarly(ctx.db, rec, now))) throw changed();
+    return c.json((await detail(await load(rec.id), user.userId)) as object);
+  });
+
+  r.post('/reservations/:id/shrink', async (c) => {
+    const user = c.get('user');
+    const rec = await load(c.req.param('id'));
+    ownerOnly(rec, user.userId);
+    const body = parse(ExtendReservationRequestSchema, await c.req.json().catch(() => null));
+    const newEnd = new Date(body.end);
+    const now = ctx.now();
+    guard(canShrink(view(rec), newEnd, now));
+    if (!(await shrinkReservation(ctx.db, rec, newEnd, now))) throw changed();
     return c.json((await detail(await load(rec.id), user.userId)) as object);
   });
 

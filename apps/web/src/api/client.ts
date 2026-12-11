@@ -168,6 +168,10 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
       ),
     endEarly: (id: string) =>
       request('POST', `/reservations/${encodeURIComponent(id)}/end-early`, ReservationDetailSchema),
+    shrinkReservation: (id: string, end: string) =>
+      request('POST', `/reservations/${encodeURIComponent(id)}/shrink`, ReservationDetailSchema, {
+        body: { end },
+      }),
     extendReservation: (id: string, end: string) =>
       request('POST', `/reservations/${encodeURIComponent(id)}/extend`, ReservationDetailSchema, {
         body: { end },

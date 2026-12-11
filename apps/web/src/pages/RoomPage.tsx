@@ -27,6 +27,7 @@ import { EmptyState, Skeleton } from '@/components/EmptyState';
 import { EquipmentList } from '@/components/Equipment';
 import { FavouriteButton } from '@/components/FavouriteButton';
 import { ReserveSheet } from '@/components/ReserveSheet';
+import { useToast } from '@/components/Toast';
 import { StatusChip } from '@/components/StatusChip';
 import { TextView, Timeline } from '@/components/Timeline';
 import type { ScheduleItem } from '@/components/TimelineBlock';
@@ -40,6 +41,7 @@ import {
   isDay,
   useNow,
 } from '@/lib/time';
+import { shareLink } from '@/lib/native';
 import { cn } from '@/lib/utils';
 import { useFeature } from '@/config';
 import { useCanReserve } from '@/lib/tenant';
@@ -221,6 +223,18 @@ export function RoomPage() {
   const [claim, setClaim] = useState<ReservationItem | null>(null);
 
   const room = useQuery({ queryKey: ['room', roomId], queryFn: () => api.room(roomId) });
+  const toast = useToast();
+  /** Live room card (backlog 25): the public door page, which shows the live status. */
+  const share = async () => {
+    const url = `${window.location.origin}/door/${encodeURIComponent(roomId)}`;
+    try {
+      if (await shareLink(room.data?.name ?? roomId, url)) return;
+      await navigator.clipboard.writeText(url);
+      toast({ tone: 'success', title: 'Link copied', body: 'It opens the room’s live status.' });
+    } catch {
+      // share sheet closed, or no clipboard permission: nothing to do
+    }
+  };
   const from = campusDayStart(day);
   const to = campusDayStart(addDays(day, 1));
   const schedule = useQuery({
@@ -324,8 +338,28 @@ export function RoomPage() {
             <span className="inline-flex items-center gap-1 text-sm text-muted tabular">
               <Users className="size-4" aria-hidden /> {room.data.capacity} seats
             </span>
+            {day === today &&
+              items.map(
+                (x) =>
+                  x.kind === 'reservation' &&
+                  !!x.peopleHere && (
+                    <span
+                      key={x.id}
+                      className="inline-flex items-center gap-1 text-sm text-muted tabular"
+                    >
+                      <UserRound className="size-4" aria-hidden /> About {x.peopleHere} here now
+                    </span>
+                  ),
+              )}
             <EquipmentList items={room.data.equipment} labels />
             <span className="flex gap-3 text-sm sm:ml-auto">
+              <button
+                type="button"
+                className="font-semibold text-brown-ink underline"
+                onClick={() => void share()}
+              >
+                Share
+              </button>
               <Link
                 className="font-semibold text-brown-ink underline"
                 to={`/door/${encodeURIComponent(roomId)}`}

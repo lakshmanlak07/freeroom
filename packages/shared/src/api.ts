@@ -179,6 +179,8 @@ export const ReservationItemSchema = z.object({
   ownerAlias: z.string(),
   isMine: z.boolean(),
   claimable: z.boolean(),
+  /** People here now (features.checkIn): the checked-in group's size while in progress. */
+  peopleHere: z.number().int().optional(),
 });
 export type ReservationItem = z.infer<typeof ReservationItemSchema>;
 

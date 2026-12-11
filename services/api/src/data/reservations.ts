@@ -815,6 +815,46 @@ export async function endEarly(db: Db, rec: ReservationRecord, now: Date) {
 }
 
 /**
+ * Shorten: `end` moves earlier, the reservation stays CONFIRMED, and the slots after the new end
+ * are unlocked (this reservation's own locks only). Never touches a class lock.
+ */
+export async function shrinkReservation(db: Db, rec: ReservationRecord, newEnd: Date, now: Date) {
+  const failed = await act(
+    db,
+    rec,
+    {
+      UpdateExpression: 'SET #e = :ne, version = version + :one',
+      ConditionExpression: '#e = :old',
+      ExpressionAttributeNames: { '#e': 'end' },
+      ExpressionAttributeValues: { ':ne': newEnd.toISOString(), ':old': rec.end },
+    },
+    { type: 'SHORTENED', actorId: rec.ownerId, data: { from: rec.end, to: newEnd.toISOString() } },
+    now,
+    [
+      {
+        Update: {
+          TableName: db.table,
+          Key: keys.quota(rec.ownerId),
+          UpdateExpression: 'SET active.#id = :ne ADD version :one',
+          ConditionExpression: 'attribute_exists(active.#id)',
+          ExpressionAttributeNames: { '#id': rec.id },
+          ExpressionAttributeValues: { ':ne': newEnd.toISOString(), ':one': 1 },
+        },
+      },
+      ...enumerateSlots({ start: newEnd, end: new Date(rec.end) }).map((s): TxItem => ({
+        Delete: {
+          TableName: db.table,
+          Key: keys.lock(rec.roomId, s.toISOString()),
+          ConditionExpression: 'resId = :id',
+          ExpressionAttributeValues: { ':id': rec.id },
+        },
+      })),
+    ],
+  );
+  return !failed;
+}
+
+/**
  * Extend: one transaction that moves `end` and takes a LOCK for every added slot (BR-8,
  * attribute_not_exists). A class lock in the way → CLASS_CONFLICT (BR-1); anything else →
  * SLOT_TAKEN. False = the reservation changed under us.

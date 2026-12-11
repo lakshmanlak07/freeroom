@@ -66,6 +66,12 @@ const FEATURE_MAP: Record<string, Equipment> = {
   outlets: 'outlets',
   'ada accessible': 'accessible',
   accessible: 'accessible',
+  // TODO(25live): guessed names; each campus lists these differently.
+  'hearing loop': 'hearingLoop',
+  'induction loop': 'hearingLoop',
+  'assistive listening': 'hearingLoop',
+  'sensory friendly': 'sensoryFriendly',
+  'low stimulation': 'sensoryFriendly',
 };
 
 const KNOWN_BUILDINGS = new Set(CAMPUS_BUILDINGS.map((b) => b.buildingId));

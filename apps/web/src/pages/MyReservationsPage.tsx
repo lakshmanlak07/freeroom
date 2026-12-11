@@ -5,6 +5,7 @@ import {
   canConfirm,
   canEndEarly,
   canRunLate,
+  canShrink,
   checkInOpensAt,
   confirmWindowOpensAt,
   cutoffAt,
@@ -23,6 +24,7 @@ import {
   Inbox,
   LogOut,
   Mail,
+  Minus,
   Phone,
   Plus,
   Send,
@@ -257,6 +259,14 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
       'Couldn’t extend',
     ),
   );
+  const shorter = new Date(end.getTime() - 30 * 60_000);
+  const shrink = useMutation(
+    action(
+      () => api.shrinkReservation(r.id, shorter.toISOString()),
+      'Shortened by 30 minutes. That time is free for others',
+      'Couldn’t shorten',
+    ),
+  );
 
   return (
     <li className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface p-4 shadow-card">
@@ -393,6 +403,17 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
             disabled={extend.isPending}
           >
             <Plus className="size-4" aria-hidden /> 30 min
+          </Button>
+        )}
+        {checkInOn && !attendee && canShrink(live, shorter, now).ok && (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label="Shorten by 30 minutes"
+            onClick={() => shrink.mutate()}
+            disabled={shrink.isPending}
+          >
+            <Minus className="size-4" aria-hidden /> 30 min
           </Button>
         )}
         {checkInOn && !attendee && canEndEarly(live, now).ok && (

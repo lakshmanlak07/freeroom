@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-08 · **Companion to:** [PRD-GLOBAL.md](PRD-GLOBAL.md)
 
-These are proposals, not commitments. **15 of the 50 are built (§0); 35 are not.** Each idea is tagged with the evidence behind it:
+These are proposals, not commitments. **20 of the 50 are built (§0); 30 are not.** Each idea is tagged with the evidence behind it:
 
 - **[C]** a competitor or similar product ships it
 - **[U]** users ask for it or complain about the gap
@@ -33,15 +33,20 @@ All of it is on branch `claude/freeroom-global-expansion-4e51c3`, tested, and **
 | 13 | Favourite rooms | none | A star on every room and a Favourites filter. Kept on the device only | Rooms only, not buildings. Not synced between devices |
 | 15 | "Free for how long" filter | none | `minFreeMinutes` on `GET /rooms` and a "Free for at least" filter. Sorting by longest free block already existed | |
 | 18 | "Just find me a room" | none | One button on search opens the first free room in the current order | Uses the search order (nearest or longest free), not your usual group size |
+| 25 | Live room card | none | "Share" on the room page sends a link to the room's public door page, which shows the live status | A link, not an image card. The door page has no directions |
 | 28 | Extend my booking | `checkIn` | `POST …/extend`: adds time in one transaction that re-checks classes (BR-1) and locks every added slot (BR-8). The role's maximum length still applies | |
+| 29 | Shrink my booking | `checkIn` | `POST …/shrink`: moves the end earlier, unlocks the freed slots, and the booking stays confirmed. A "− 30 min" button on My reservations | The last part only. The start cannot move: cancel and rebook for that |
+| 37 | "People here now" | `checkIn` | The room page shows "About N here now" while a checked-in booking is in progress. N is the booking's party size | The number the group gave when booking, not a count of people who checked in. Room page only |
 | 38 | Door display mode | none | `/door/:roomId`: full-screen free / class / reserved, what is next, and the QR. Public, shows no names | Polls every 10 seconds. No e-ink layout |
+| 40 | Hearing loop | none | A "Hearing loop" room feature: shown on the room, a search filter, and understood by natural-language search | No "last checked" date. The 25Live feature names are guesses (`mapper.ts`, TODO) |
+| 41 | Sensory-friendly rooms | none | A "Sensory-friendly" room feature and search filter, the same way | Depends on the campus listing such rooms in its room system. Feature names are guesses |
 | 45 | Calendar subscription | `invites` | `POST /calendar-feed` makes a private link, `GET /calendar-feeds/:token/feed.ics` lists upcoming bookings I own or joined. Only the token's hash is stored; a new link or `DELETE` turns the old one off; account deletion removes it | The tenant comes from the host name, so it needs per-campus host names when deployed. No Google or Outlook sync API |
 
 **Walk-up booking (30)** needed no new code: the door QR opens the room page, and its "reserve the next free hour" button already does this. It is not counted above.
 
 **Before turning `checkIn` on in prod:** auto-release changes what a confirmed booking means, so it needs the owner's approval and a line in `docs/PRD.md` (which this work did not touch). Print the door posters first, or every booking will be released.
 
-**Not built: the other 35.** The largest are alerts (14), recurring bookings (26), waitlist (27), weekly caps (31), calendar subscription (45), the LibCal connector (48), sensor occupancy (36), accessibility data (39–43) and analytics (50). "People here now" (37) is now small, because check-in exists.
+**Not built: the other 30.** The largest are alerts (14), recurring bookings (26), waitlist (27), weekly caps (31), the LibCal connector (48), sensor occupancy (36), step-free routes and access guides (39, 42, 43) and analytics (50).
 
 ---
 

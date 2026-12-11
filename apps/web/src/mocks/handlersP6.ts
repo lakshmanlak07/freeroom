@@ -9,6 +9,7 @@ import {
   canEndEarly,
   canExtend,
   canRunLate,
+  canShrink,
   cutoffAt,
   earlyEnd,
 } from '@freeroom/domain';
@@ -166,7 +167,7 @@ export const handlersP6 = [
   }),
 
   // Check-in (features.checkIn): the same domain rules as the API; no class re-check in mock mode.
-  ...(['check-in', 'running-late', 'end-early', 'extend'] as const).map((action) =>
+  ...(['check-in', 'running-late', 'end-early', 'extend', 'shrink'] as const).map((action) =>
     http.post(`*/reservations/:id/${action}`, async ({ request, params }) => {
       await delay(250);
       const r = db.reservations.find((x) => x.id === params.id);
@@ -180,7 +181,9 @@ export const handlersP6 = [
         checkedInAt: r.checkedInAt ?? null,
       };
       const newEnd =
-        action === 'extend' ? new Date(((await request.json()) as { end: string }).end) : now;
+        action === 'extend' || action === 'shrink'
+          ? new Date(((await request.json()) as { end: string }).end)
+          : now;
       const v =
         action === 'check-in'
           ? canCheckIn(live, now)
@@ -188,7 +191,9 @@ export const handlersP6 = [
             ? canRunLate(live, now)
             : action === 'end-early'
               ? canEndEarly(live, now)
-              : canExtend(live, newEnd, now, 180);
+              : action === 'shrink'
+                ? canShrink(live, newEnd, now)
+                : canExtend(live, newEnd, now, 180);
       if (!v.ok) return err(409, v.code, v.code);
       if (action === 'extend') {
         const taken = db.reservations.some(
@@ -201,7 +206,8 @@ export const handlersP6 = [
         );
         if (taken) return err(409, 'SLOT_TAKEN', 'That time is already reserved');
         r.end = newEnd.toISOString();
-      } else if (action === 'check-in') r.checkedInAt = now.toISOString();
+      } else if (action === 'shrink') r.end = newEnd.toISOString();
+      else if (action === 'check-in') r.checkedInAt = now.toISOString();
       else if (action === 'running-late') r.runningLate = true;
       else {
         r.end = earlyEnd(now).toISOString();

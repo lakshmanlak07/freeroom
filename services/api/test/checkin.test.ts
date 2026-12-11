@@ -193,6 +193,66 @@ describe('extend', () => {
   });
 });
 
+describe('shorten', () => {
+  it('gives back the last slots, keeps the booking and the quota entry', async () => {
+    setClock('12:00');
+    const [owner, next] = [await newUser(), await newUser()];
+    const roomId = room();
+    const r = await t.reserve(owner, roomId, at('15:00'), at('16:00'));
+
+    expect((await post(next, r.body.id, 'shrink', { end: at('15:30') })).status).toBe(403);
+    expect((await post(owner, r.body.id, 'shrink', { end: at('16:00') })).body.error.code).toBe(
+      'INVALID_SLOT_BOUNDARY',
+    );
+    const ok = await post(owner, r.body.id, 'shrink', { end: at('15:30') });
+    expect(ok.body).toMatchObject({ status: 'CONFIRMED', end: at('15:30') });
+    expect(await lockOwners(roomId, ['15:00', '15:15', '15:30', '15:45'])).toEqual([
+      r.body.id,
+      r.body.id,
+      null,
+      null,
+    ]);
+    expect((await t.reserve(next, roomId, at('15:30'), at('16:00'))).status).toBe(201);
+    const events = await t.req(owner, 'GET', `/reservations/${r.body.id}/events`);
+    expect(events.body.events.map((e: { type: string }) => e.type)).toContain('SHORTENED');
+
+    // Still counts as one active booking: limit 2, so one more fits and a third does not.
+    expect((await t.reserve(owner, room(), at('17:00'), at('18:00'))).status).toBe(201);
+    expect((await t.reserve(owner, room(), at('18:00'), at('19:00'))).body.error.code).toBe(
+      'QUOTA_EXCEEDED',
+    );
+    // In progress: an end that already passed is refused (end early covers that).
+    setClock('15:20');
+    expect((await post(owner, r.body.id, 'shrink', { end: at('15:15') })).body.error.code).toBe(
+      'IN_PAST',
+    );
+  });
+});
+
+describe('people here now', () => {
+  it('shows the party size only while a checked-in booking is in progress', async () => {
+    setClock('12:00');
+    const [owner, viewer] = [await newUser(), await newUser()];
+    const roomId = room();
+    const r = await t.reserve(owner, roomId, at('13:00'), at('14:00'));
+    const here = async () => {
+      const s = await t.req(
+        viewer,
+        'GET',
+        `/rooms/${roomId}/schedule?from=${at('00:00')}&to=${at('23:45')}`,
+      );
+      return s.body.items.find((x: { id?: string }) => x.id === r.body.id)?.peopleHere;
+    };
+    setClock('12:55');
+    await post(owner, r.body.id, 'check-in');
+    expect(await here()).toBeUndefined(); // checked in, not started
+    setClock('13:05');
+    expect(await here()).toBe(r.body.partySize);
+    setClock('14:00');
+    expect(await here()).toBeUndefined();
+  });
+});
+
 describe('room reports (features.reports)', () => {
   it('counts anonymous reports, one per person per kind per hour, and stores no identity', async () => {
     setClock('12:00');

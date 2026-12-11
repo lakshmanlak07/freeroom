@@ -1,6 +1,8 @@
 import type { Equipment } from '@freeroom/shared';
 import {
   Accessibility,
+  Ear,
+  Leaf,
   Monitor,
   Plug,
   Presentation,
@@ -14,6 +16,8 @@ export const EQUIPMENT: Record<Equipment, { label: string; Icon: LucideIcon }> =
   computers: { label: 'Computers', Icon: Monitor },
   outlets: { label: 'Outlets', Icon: Plug },
   accessible: { label: 'Accessible', Icon: Accessibility },
+  hearingLoop: { label: 'Hearing loop', Icon: Ear },
+  sensoryFriendly: { label: 'Sensory-friendly', Icon: Leaf },
 };
 
 export function EquipmentList({ items, labels = false }: { items: Equipment[]; labels?: boolean }) {

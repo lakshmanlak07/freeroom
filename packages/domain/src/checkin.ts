@@ -69,6 +69,16 @@ export function canExtend(res: CheckInRes, newEnd: Date, now: Date, maxMinutes: 
   return ok();
 }
 
+/** Shorten: give back the last part of a confirmed booking. To stop right now, end early. */
+export function canShrink(res: CheckInRes, newEnd: Date, now: Date): Result {
+  if (res.status !== 'CONFIRMED') return err('INVALID_TRANSITION');
+  if (!isSlotAligned(newEnd) || newEnd >= res.end || newEnd <= res.start) {
+    return err('INVALID_SLOT_BOUNDARY');
+  }
+  if (newEnd <= now) return err('IN_PAST');
+  return ok();
+}
+
 export const STRIKE_LIMIT = 3;
 export const STRIKE_WINDOW_DAYS = 30;
 export const STRIKE_PAUSE_DAYS = 7;

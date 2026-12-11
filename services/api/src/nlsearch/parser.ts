@@ -23,6 +23,8 @@ const EQUIPMENT: [Equipment, RegExp][] = [
   ['computers', /\b(?:computers?|pcs|computer lab)\b/],
   ['outlets', /\b(?:outlets?|power|plugs?|charg(?:e|ing))\b/],
   ['accessible', /\b(?:accessib(?:le|ility)|wheelchair|ada)\b/],
+  ['hearingLoop', /\b(?:hearing|induction) loops?\b/],
+  ['sensoryFriendly', /\b(?:sensory|low[- ]stimulation)\b/],
 ];
 // prettier-ignore
 const NUMBER_WORDS: Record<string, number> = {

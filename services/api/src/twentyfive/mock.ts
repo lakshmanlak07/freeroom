@@ -116,7 +116,12 @@ export function mockSpaces(): RawSpace[] {
         space_name: `${b.buildingId} ${num}`,
         max_capacity: pick(r, CAPACITIES),
         building_code: b.buildingId,
-        features: FEATURES.filter(() => r() < 0.55).map((feature_name) => ({ feature_name })),
+        features: [
+          ...FEATURES.filter(() => r() < 0.55).map((feature_name) => ({ feature_name })),
+          // A fixed few rooms, outside the seeded random sequence so nothing else shifts.
+          ...(i % 4 === 0 ? [{ feature_name: 'Hearing Loop' }] : []),
+          ...(i % 6 === 1 ? [{ feature_name: 'Sensory Friendly' }] : []),
+        ],
       };
     });
   });

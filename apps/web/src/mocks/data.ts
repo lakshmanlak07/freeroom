@@ -32,7 +32,15 @@ const pick = <T>(seed: string, xs: readonly T[]) => xs[hash(seed) % xs.length]!;
 
 const NUMS = ['0101', '0111', '0121', '0201', '0211', '0221', '0301', '0311'];
 const CAPS = [8, 12, 16, 24, 30, 40, 60, 80, 120, 150, 200, 300];
-const EQUIP: Equipment[] = ['projector', 'whiteboard', 'computers', 'outlets', 'accessible'];
+const EQUIP: Equipment[] = [
+  'projector',
+  'whiteboard',
+  'computers',
+  'outlets',
+  'accessible',
+  'hearingLoop',
+  'sensoryFriendly',
+];
 
 export const ROOMS: Room[] = BUILDINGS.flatMap((b) =>
   NUMS.map((n) => ({

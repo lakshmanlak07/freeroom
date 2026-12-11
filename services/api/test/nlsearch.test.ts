@@ -69,6 +69,10 @@ describe('parser (deterministic, injected now)', () => {
     ],
     ['group of twelve with outlets', { minCapacity: 12, equipment: ['outlets'] }],
     [
+      'sensory friendly room with a hearing loop',
+      { equipment: ['hearingLoop', 'sensoryFriendly'] },
+    ],
+    [
       '6 people, projector and whiteboard, Lederle',
       { building: 'LGRT', minCapacity: 6, equipment: ['projector', 'whiteboard'] },
     ],

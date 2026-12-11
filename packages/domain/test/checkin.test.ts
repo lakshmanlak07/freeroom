@@ -5,6 +5,7 @@ import {
   canEndEarly,
   canExtend,
   canRunLate,
+  canShrink,
   earlyEnd,
   shouldReleaseNoShow,
 } from '../src/checkin';
@@ -67,6 +68,20 @@ describe('extend', () => {
     expect(code(canExtend(res, at(70), at(30), 120))).toBe('INVALID_SLOT_BOUNDARY');
     expect(code(canExtend(res, at(135), at(30), 120))).toBe('DURATION_EXCEEDED');
     expect(code(canExtend(res, at(90), at(60), 120))).toBe('IN_PAST');
+  });
+});
+
+describe('shorten', () => {
+  it('needs an earlier slot-aligned end that is after start and after now', () => {
+    expect(code(canShrink(res, at(30), at(-60)))).toBe('ok');
+    expect(code(canShrink(res, at(45), at(20)))).toBe('ok');
+    expect(code(canShrink(res, at(60), at(0)))).toBe('INVALID_SLOT_BOUNDARY'); // not shorter
+    expect(code(canShrink(res, at(0), at(-60)))).toBe('INVALID_SLOT_BOUNDARY'); // nothing left
+    expect(code(canShrink(res, at(40), at(0)))).toBe('INVALID_SLOT_BOUNDARY');
+    expect(code(canShrink(res, at(15), at(20)))).toBe('IN_PAST'); // end early instead
+    expect(code(canShrink({ ...res, status: 'PENDING_CONFIRMATION' }, at(30), at(0)))).toBe(
+      'INVALID_TRANSITION',
+    );
   });
 });
 
