@@ -106,7 +106,7 @@ an infra assertion unless marked.
 | Severity | Finding | Fix |
 | --- | --- | --- |
 | Medium | A join/leave loop on an invite link sent the owner one notification (and email, with SES on) per call | 30 joins + leaves an hour per user (`RATE_LIMITED`); test |
-| Medium (dev) | `/demo-logins.json` on the dev site holds the demo passwords, including `admin1` | **Owner decision**, see below |
+| Medium (dev) | `/demo-logins.json` on the dev site held the demo passwords, including `admin1` | admin1 removed from the public file and its password rotated (2026-12-12); student and faculty keep one-click sign-in. Verified: the public file lists student1 and faculty1 only, admin1 signs in with the new password |
 | Low | Calendar-feed links never expired | Expire a year after creation (checked on read, DynamoDB TTL cleans up); test |
 | Low | Control, line-separator and bidi-override characters accepted in aliases, purposes and messages, and copied into calendar files | Refused in all user text (line breaks still allowed); stripped in calendar text; tests |
 | Low | Unknown campus names from anonymous callers grew the tenant cache without limit | Capped at 200 entries |
@@ -139,7 +139,5 @@ non-writable by users (noted for W3).
 4. **Live 25Live data and campus SSO** wait on UMass IT credentials; Bedrock search waits on the
    Anthropic use-case form in the Bedrock console.
 5. PR #1's title still describes only the first commit (market sizing and PRD).
-6. **Dev demo logins:** `/demo-logins.json` publishes the demo passwords for one-click judge
-   sign-in. Keep it (demo convenience), or drop `admin1` from it and rotate that password.
-7. **`app.freeroom.app`** is trusted for CORS and the map key (the native apps). Confirm you own
+6. **`app.freeroom.app`** is trusted for CORS and the map key (the native apps). Confirm you own
    that domain, or remove it until the apps ship.

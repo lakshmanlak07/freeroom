@@ -70,6 +70,7 @@ export function LoginPage() {
 
   // Demo site only: one-click sign-in for judges. /demo-logins.json is uploaded to the dev bucket
   // after deploy (never in git, never on prod); without it, fall back to typing the password.
+  // It holds student and faculty only: "Demo as Admin" always asks for the password.
   const quick = async (id: string) => {
     if (mode === 'dev') return run(() => signInDev(id))();
     const email = `${id}@demo.freeroom.test`;

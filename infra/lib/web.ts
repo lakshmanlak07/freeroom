@@ -213,7 +213,8 @@ export class Web extends Construct {
     new BucketDeployment(this, 'Assets', {
       sources: [site],
       destinationBucket: this.bucket,
-      // demo-logins.json: uploaded to the dev bucket only, after deploy (never in git).
+      // demo-logins.json: uploaded to the dev bucket only, after deploy (never in git). It is
+      // public: student and faculty logins only, never admin1 (admin can reset the demo).
       exclude: ['config.json', 'demo-logins.json'],
       distribution: this.distribution,
       distributionPaths: ['/*'],
