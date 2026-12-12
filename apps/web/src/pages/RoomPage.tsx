@@ -1,14 +1,16 @@
-import { DEFAULT_ROLE_LIMITS, campusDayStart, overlaps } from '@freeroom/domain';
-import type { ReservationItem, RoomStatus } from '@freeroom/shared';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { DEFAULT_ROLE_LIMITS, campusDayStart, canCheckIn, overlaps } from '@freeroom/domain';
+import type { ReservationItem, RoomReportKind, RoomStatus } from '@freeroom/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  Bell,
   BookOpen,
   CalendarPlus,
   ChevronLeft,
   ChevronRight,
   Clock,
   DoorClosed,
+  DoorOpen,
   Footprints,
   List,
   Rows3,
@@ -17,14 +19,16 @@ import {
   UserRound,
   Users,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError } from '@/api/client';
 import { useAuth } from '@/auth/AuthProvider';
 import { ClaimDialog } from '@/components/ClaimDialog';
 import { EmptyState, Skeleton } from '@/components/EmptyState';
-import { EquipmentList } from '@/components/Equipment';
+import { EquipmentList, ROOM_TYPES } from '@/components/Equipment';
+import { FavouriteButton } from '@/components/FavouriteButton';
 import { ReserveSheet } from '@/components/ReserveSheet';
+import { useToast } from '@/components/Toast';
 import { StatusChip } from '@/components/StatusChip';
 import { TextView, Timeline } from '@/components/Timeline';
 import type { ScheduleItem } from '@/components/TimelineBlock';
@@ -38,8 +42,10 @@ import {
   isDay,
   useNow,
 } from '@/lib/time';
+import { shareLink } from '@/lib/native';
 import { cn } from '@/lib/utils';
 import { useFeature } from '@/config';
+import { useCanReserve } from '@/lib/tenant';
 
 const SLOT = 15 * 60_000;
 const VIEW_KEY = 'freeroom.timelineView';
@@ -73,9 +79,165 @@ function liveStatus(
   };
 }
 
+const REPORTS: Record<RoomReportKind, { ask: string; seen: (n: number) => string }> = {
+  OCCUPIED: {
+    ask: 'Someone’s in here',
+    seen: (n) => `${n} ${n === 1 ? 'person says' : 'people say'} someone is using this room`,
+  },
+  LOCKED: {
+    ask: 'Door is locked',
+    seen: (n) => `${n} ${n === 1 ? 'person says' : 'people say'} the door is locked`,
+  },
+  BROKEN: {
+    ask: 'Something’s broken',
+    seen: (n) => `${n} ${n === 1 ? 'report' : 'reports'} of broken equipment this week`,
+  },
+  DIRTY: {
+    ask: 'Needs cleaning',
+    seen: (n) => `${n} ${n === 1 ? 'report' : 'reports'} that it needs cleaning`,
+  },
+};
+
+/** "Is it really free?" Anonymous reports from people at the door: counts only, no names. */
+function RoomReports({ roomId }: { roomId: string }) {
+  const { api } = useAuth();
+  const qc = useQueryClient();
+  const reports = useQuery({
+    queryKey: ['roomReports', roomId],
+    queryFn: () => api.roomReports(roomId),
+    refetchInterval: 60_000,
+  });
+  const send = useMutation({
+    mutationFn: (kind: RoomReportKind) => api.reportRoom(roomId, kind),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['roomReports', roomId] }),
+  });
+  const seen = reports.data?.reports ?? [];
+  return (
+    <section
+      aria-labelledby="reports-h"
+      className="space-y-3 rounded-2xl border border-line bg-surface p-4 shadow-card"
+    >
+      <h2 id="reports-h" className="font-semibold">
+        Not what you expected?
+      </h2>
+      {!!seen.length && (
+        <ul className="space-y-1 text-sm text-amber-ink" aria-live="polite">
+          {seen.map((r) => (
+            <li key={r.kind} className="flex items-center gap-1.5">
+              <TriangleAlert className="size-4 shrink-0" aria-hidden />
+              {REPORTS[r.kind].seen(r.count)}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {(Object.keys(REPORTS) as RoomReportKind[]).map((kind) => (
+          <Button
+            key={kind}
+            size="sm"
+            variant="outline"
+            disabled={send.isPending}
+            onClick={() => send.mutate(kind)}
+          >
+            {REPORTS[kind].ask}
+          </Button>
+        ))}
+      </div>
+      <p className="text-xs text-muted" role="status">
+        {send.isSuccess
+          ? 'Thanks. Others will see this.'
+          : send.isError
+            ? send.error instanceof ApiError && send.error.code === 'RATE_LIMITED'
+              ? 'You already reported this. Thanks!'
+              : 'Couldn’t send that. Try again.'
+            : 'Reports are anonymous. Only the totals are shown.'}
+      </p>
+    </section>
+  );
+}
+
+/** Room alerts: watch this room for 24 hours; a notification arrives when a booking frees time. */
+function WatchButton({ roomId }: { roomId: string }) {
+  const { api } = useAuth();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['follow', roomId], queryFn: () => api.roomFollow(roomId) });
+  const set = useMutation({
+    mutationFn: (on: boolean) => api.setRoomFollow(roomId, on),
+    onSuccess: (d) => qc.setQueryData(['follow', roomId], d),
+  });
+  const on = !!q.data?.following;
+  return (
+    <>
+      <button
+        type="button"
+        aria-disabled={!q.data || set.isPending}
+        className="inline-flex min-h-11 items-center gap-1 font-semibold text-brown-ink underline md:min-h-8"
+        title="For the next 24 hours, get a notification when a booking here is cancelled or ends early"
+        onClick={() => q.data && !set.isPending && set.mutate(!on)}
+      >
+        <Bell className={cn('size-4', on && 'fill-gold')} aria-hidden />
+        {on ? 'Stop watching this room' : 'Tell me when it’s free'}
+      </button>
+      {set.isError && (
+        <span role="alert" className="text-amber-ink">
+          Couldn’t save that
+        </span>
+      )}
+    </>
+  );
+}
+
+/** The door QR lands here: if I hold this room now (or in 10 minutes), offer one-tap check-in. */
+function CheckInBanner({ roomId, now }: { roomId: string; now: Date }) {
+  const { api } = useAuth();
+  const qc = useQueryClient();
+  const mine = useQuery({
+    queryKey: ['myReservations', 'upcoming'],
+    queryFn: () => api.myReservations('upcoming'),
+  });
+  const r = mine.data?.reservations.find(
+    (x) =>
+      x.roomId === roomId &&
+      canCheckIn(
+        {
+          status: x.status,
+          start: new Date(x.start),
+          end: new Date(x.end),
+          checkedInAt: x.checkedInAt ?? null,
+        },
+        now,
+      ).ok,
+  );
+  const checkIn = useMutation({
+    mutationFn: (id: string) => api.checkIn(id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['myReservations'] }),
+  });
+  if (!r) return null;
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-free bg-free-50 p-4 text-free-ink"
+    >
+      <p className="font-semibold">You have this room. Check in so it isn’t released.</p>
+      <Button onClick={() => checkIn.mutate(r.id)} disabled={checkIn.isPending}>
+        <DoorOpen className="size-4" aria-hidden /> Check in
+      </Button>
+      {checkIn.isError && (
+        <p role="alert" className="w-full text-sm text-amber-ink">
+          Couldn’t check in. Try again from My Reservations.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function RoomPage() {
   const { roomId = '' } = useParams();
   const directions = useFeature('directions');
+  const checkInOn = useFeature('checkIn');
+  const reportsOn = useFeature('reports');
+  const alertsOn = useFeature('alerts');
+  const canReserve = useCanReserve(); // BR-12: browse-only on PREVIEW campuses
   const { api, me } = useAuth();
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
@@ -94,6 +256,18 @@ export function RoomPage() {
   const [claim, setClaim] = useState<ReservationItem | null>(null);
 
   const room = useQuery({ queryKey: ['room', roomId], queryFn: () => api.room(roomId) });
+  const toast = useToast();
+  /** Live room card (backlog 25): the public door page, which shows the live status. */
+  const share = async () => {
+    const url = `${window.location.origin}/door/${encodeURIComponent(roomId)}`;
+    try {
+      if (await shareLink(room.data?.name ?? roomId, url)) return;
+      await navigator.clipboard.writeText(url);
+      toast({ tone: 'success', title: 'Link copied', body: 'It opens the room’s live status.' });
+    } catch {
+      // share sheet closed, or no clipboard permission: nothing to do
+    }
+  };
   const from = campusDayStart(day);
   const to = campusDayStart(addDays(day, 1));
   const schedule = useQuery({
@@ -139,7 +313,30 @@ export function RoomPage() {
       setRange({ start: new Date(t), end: new Date(end) });
       return;
     }
+    // Nothing left today (late evening): try the next day instead of doing nothing.
+    if (day < addDays(today, 7)) {
+      setDay(addDays(day, 1));
+      setOpenNext(true);
+    }
   };
+  const [openNext, setOpenNext] = useState(false);
+  useEffect(() => {
+    if (!openNext || !schedule.isSuccess || schedule.isFetching) return;
+    setOpenNext(false);
+    reserveNext();
+  }, [openNext, schedule.isSuccess, schedule.isFetching]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Walk-up booking (backlog 30): the door QR links here with ?checkin=1. Open the sheet on the
+  // next free hour, unless one of today's bookings here is already mine (then I came to check in).
+  const walkUp = sp.get('checkin') === '1' && canReserve && !!me && schedule.isSuccess;
+  useEffect(() => {
+    if (!walkUp) return;
+    const mineNow = items.some(
+      (x) => x.kind === 'reservation' && x.isMine && Date.parse(x.end) > now.getTime(),
+    );
+    if (day === today && !mineNow) reserveNext();
+    setSp(day === today ? {} : { date: day }, { replace: true });
+  }, [walkUp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (room.error instanceof ApiError && room.error.status === 404) {
     return (
@@ -178,6 +375,11 @@ export function RoomPage() {
               <h1 className="text-3xl font-bold md:text-4xl">{room.data.name}</h1>
               <p className="text-white/90">{room.data.buildingName}</p>
             </div>
+            <FavouriteButton
+              roomId={room.data.roomId}
+              roomName={room.data.name}
+              className="bg-white/15 [&_svg:not(.fill-gold)]:text-white"
+            />
           </div>
         ) : (
           <Skeleton className="mt-3 h-12 w-64 bg-white/20" />
@@ -185,13 +387,50 @@ export function RoomPage() {
       </section>
 
       <div className="space-y-5 px-4 py-6 md:px-8">
+        {checkInOn && <CheckInBanner roomId={roomId} now={now} />}
         {room.data && (
           <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface p-4 shadow-card">
             {day === today && schedule.data && <StatusChip {...liveStatus(items, now, to)} />}
             <span className="inline-flex items-center gap-1 text-sm text-muted tabular">
               <Users className="size-4" aria-hidden /> {room.data.capacity} seats
+              {room.data.type && ` · ${ROOM_TYPES[room.data.type]}`}
             </span>
+            {day === today &&
+              items.map(
+                (x) =>
+                  x.kind === 'reservation' &&
+                  !!x.peopleHere && (
+                    <span
+                      key={x.id}
+                      className="inline-flex items-center gap-1 text-sm text-muted tabular"
+                    >
+                      <UserRound className="size-4" aria-hidden /> About {x.peopleHere} here now
+                    </span>
+                  ),
+              )}
             <EquipmentList items={room.data.equipment} labels />
+            <span className="flex flex-wrap gap-3 text-sm sm:ml-auto">
+              {alertsOn && me && <WatchButton roomId={roomId} />}
+              <button
+                type="button"
+                className="min-h-11 font-semibold text-brown-ink underline md:min-h-8"
+                onClick={() => void share()}
+              >
+                Share
+              </button>
+              <Link
+                className="font-semibold text-brown-ink underline"
+                to={`/door/${encodeURIComponent(roomId)}`}
+              >
+                Door display
+              </Link>
+              <Link
+                className="font-semibold text-brown-ink underline"
+                to={`/poster/${encodeURIComponent(roomId)}`}
+              >
+                Print poster
+              </Link>
+            </span>
           </div>
         )}
 
@@ -271,14 +510,16 @@ export function RoomPage() {
                 <Footprints className="size-4" aria-hidden /> Get me there
               </Link>
             )}
-            <Button onClick={reserveNext} disabled={!room.data} className="whitespace-nowrap">
-              <CalendarPlus className="size-4" aria-hidden /> Reserve
-              <span className="hidden sm:inline"> a time</span>
-            </Button>
+            {canReserve && (
+              <Button onClick={reserveNext} disabled={!room.data} className="whitespace-nowrap">
+                <CalendarPlus className="size-4" aria-hidden /> Reserve
+                <span className="hidden sm:inline"> a time</span>
+              </Button>
+            )}
           </div>
         </div>
 
-        <Legend />
+        <Legend canReserve={canReserve} />
 
         {schedule.isError ? (
           <EmptyState
@@ -297,31 +538,36 @@ export function RoomPage() {
               items={items}
               now={now}
               maxMinutes={maxMinutes}
-              onSelect={(start, end) => setRange({ start, end })}
+              onSelect={(start, end) => canReserve && setRange({ start, end })}
               onRequest={setClaim}
             />
-            <p className="text-xs text-muted">
-              <span className="pointer-coarse:hidden">
-                Click or drag on open space to reserve (15-minute steps). Hover or focus a block for
-                details.
-              </span>
-              <span className="hidden pointer-coarse:inline">
-                Tap a start time, then an end time (15-minute steps). Swipe to see the whole day;
-                tap a block for details.
-              </span>
-            </p>
+            {canReserve ? (
+              <p className="text-xs text-muted">
+                <span className="pointer-coarse:hidden">
+                  Click or drag on open space to reserve (15-minute steps). Hover or focus a block
+                  for details.
+                </span>
+                <span className="hidden pointer-coarse:inline">
+                  Tap a start time, then an end time (15-minute steps). Swipe to see the whole day;
+                  tap a block for details.
+                </span>
+              </p>
+            ) : (
+              <p className="text-xs text-muted">Tap or focus a block for details.</p>
+            )}
           </>
         ) : (
           <TextView
             day={day}
             items={items}
             now={now}
-            onSelect={(start, end) => setRange({ start, end })}
+            onSelect={(start, end) => canReserve && setRange({ start, end })}
           />
         )}
+        {reportsOn && room.data && <RoomReports roomId={roomId} />}
       </div>
 
-      {room.data && (
+      {room.data && canReserve && (
         <ReserveSheet
           room={room.data}
           day={day}
@@ -344,7 +590,7 @@ export function RoomPage() {
 }
 
 /** BR-2: color AND pattern/icon. */
-function Legend() {
+function Legend({ canReserve }: { canReserve: boolean }) {
   return (
     <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted" aria-label="Legend">
       <li className="inline-flex items-center gap-1.5">
@@ -367,7 +613,7 @@ function Legend() {
       </li>
       <li className="inline-flex items-center gap-1.5">
         <span className="size-4 rounded border border-free bg-free-50" aria-hidden />
-        Free — click or drag to reserve
+        {canReserve ? 'Free — click or drag to reserve' : 'Free'}
       </li>
     </ul>
   );

@@ -13,6 +13,8 @@ import {
   RegisterResponseSchema,
   ReservationDetailSchema,
   ReservationResponseSchema,
+  RoomFollowResponseSchema,
+  RoomReportsResponseSchema,
   RoomSchema,
   RoomSearchResponseSchema,
   ScheduleResponseSchema,
@@ -20,15 +22,18 @@ import {
   type CreateReservationRequest,
   type ErrorCode,
   type RegisterRequest,
+  type RoomReportKind,
   ContactRevealResponseSchema,
   DemoStatusSchema,
   MyClaimsResponseSchema,
   ReservationEventsResponseSchema,
+  CalendarFeedResponseSchema,
   InviteCreateResponseSchema,
   InvitePreviewSchema,
   RouteResponseSchema,
   type ApproveMode,
 } from '@freeroom/shared';
+import { campusHeader } from '../lib/tenant';
 
 /** Untyped JSON object (demo/admin responses that the UI only logs). */
 const AnyObject = { parse: (d: unknown) => (d ?? {}) as Record<string, unknown> };
@@ -52,9 +57,11 @@ export interface RoomSearchParams {
   building?: string;
   minCapacity?: number;
   equipment?: string[];
+  type?: string;
   freeNow?: boolean;
   freeFrom?: string;
   freeTo?: string;
+  minFreeMinutes?: number;
   sort?: string;
 }
 
@@ -81,6 +88,7 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
         method,
         headers: {
           ...(opts.body !== undefined && { 'content-type': 'application/json' }),
+          ...campusHeader(),
           ...(await authHeaders()),
           ...opts.headers,
         },
@@ -113,6 +121,20 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
         `/rooms/${encodeURIComponent(id)}/schedule${qs({ from, to })}`,
         ScheduleResponseSchema,
       ),
+    // ---- Room alerts (features.alerts): tell me when this room frees up
+    roomFollow: (id: string) =>
+      request('GET', `/rooms/${encodeURIComponent(id)}/follow`, RoomFollowResponseSchema),
+    setRoomFollow: (id: string, on: boolean) =>
+      request(
+        on ? 'POST' : 'DELETE',
+        `/rooms/${encodeURIComponent(id)}/follow`,
+        RoomFollowResponseSchema,
+      ),
+    // ---- Room reports (features.reports): anonymous counts
+    roomReports: (id: string) =>
+      request('GET', `/rooms/${encodeURIComponent(id)}/reports`, RoomReportsResponseSchema),
+    reportRoom: (id: string, kind: RoomReportKind) =>
+      request('POST', `/rooms/${encodeURIComponent(id)}/reports`, AnyObject, { body: { kind } }),
     reservation: (id: string) =>
       request('GET', `/reservations/${encodeURIComponent(id)}`, ReservationResponseSchema),
     createReservation: (body: CreateReservationRequest, idempotencyKey: string) =>
@@ -136,6 +158,8 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
         throw e;
       }
     },
+    /** App Store 5.1.1(v): erase my FreeRoom data (the caller then deletes the Cognito user). */
+    deleteAccount: () => request('DELETE', '/me', AnyObject, { body: { confirm: 'DELETE' } }),
     register: (body: RegisterRequest) =>
       request('POST', '/register', RegisterResponseSchema, { body }),
 
@@ -144,6 +168,25 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
       request('POST', `/reservations/${encodeURIComponent(id)}/confirm`, ReservationDetailSchema),
     cancelReservation: (id: string) =>
       request('DELETE', `/reservations/${encodeURIComponent(id)}`, ReservationDetailSchema),
+    // ---- Check-in (features.checkIn)
+    checkIn: (id: string) =>
+      request('POST', `/reservations/${encodeURIComponent(id)}/check-in`, ReservationDetailSchema),
+    runningLate: (id: string) =>
+      request(
+        'POST',
+        `/reservations/${encodeURIComponent(id)}/running-late`,
+        ReservationDetailSchema,
+      ),
+    endEarly: (id: string) =>
+      request('POST', `/reservations/${encodeURIComponent(id)}/end-early`, ReservationDetailSchema),
+    shrinkReservation: (id: string, end: string) =>
+      request('POST', `/reservations/${encodeURIComponent(id)}/shrink`, ReservationDetailSchema, {
+        body: { end },
+      }),
+    extendReservation: (id: string, end: string) =>
+      request('POST', `/reservations/${encodeURIComponent(id)}/extend`, ReservationDetailSchema, {
+        body: { end },
+      }),
     reservationEvents: (id: string) =>
       request(
         'GET',
@@ -202,7 +245,7 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
     downloadCalendar: async (reservationId: string, fileName: string) => {
       const res = await fetch(
         `${baseUrl.replace(/\/$/, '')}/reservations/${encodeURIComponent(reservationId)}/calendar.ics`,
-        { headers: await authHeaders() },
+        { headers: { ...campusHeader(), ...(await authHeaders()) } },
       );
       if (!res.ok) throw new ApiError(res.status, 'INTERNAL', 'Couldn’t make the calendar file.');
       const url = URL.createObjectURL(await res.blob());
@@ -211,6 +254,14 @@ export function createApi(baseUrl: string, authHeaders: () => Promise<Record<str
       a.download = fileName;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+    /** New private subscription link for calendar apps; the previous one stops working. */
+    createCalendarFeed: async () => {
+      const { token } = await request('POST', '/calendar-feed', CalendarFeedResponseSchema);
+      return new URL(
+        `${baseUrl.replace(/\/$/, '')}/calendar-feeds/${token}/feed.ics`,
+        location.origin,
+      ).href;
     },
     /** Public calendar file for an invite (works signed out). */
     inviteCalendarUrl: (token: string) =>

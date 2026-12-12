@@ -9,6 +9,7 @@ export type MetricName =
   | 'ClassConflictsBlocked'
   | 'SlotTakenRaces'
   | 'AutoReleases'
+  | 'NoShowReleases'
   | 'ClaimsApproved'
   | 'SyncSuccess'
   | 'ScheduleStalenessMinutes'

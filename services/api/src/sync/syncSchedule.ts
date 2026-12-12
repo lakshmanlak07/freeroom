@@ -8,14 +8,13 @@ import { PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import {
   SLOT_MS,
   addDays,
-  campusDay,
-  campusDayStart,
   coveringSlots,
   enumerateSlots,
   findAlternatives,
-  formatCampus,
   type ClassEvent,
 } from '@freeroom/domain';
+import { campusDay, campusDayStart, formatCampus } from '../tenantTime';
+import { ConnectorTypeSchema } from '@freeroom/shared';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { getCatalog, upsertCatalog } from '../data/catalog';
 import { mapLimit, queryAll, type Db } from '../data/db';
@@ -285,7 +284,7 @@ export async function injectClass(
 /** Newest successful FULL sync across sources (ScheduleStalenessMinutes; null = never synced). */
 export async function lastSuccessfulSyncAt(db: Db): Promise<Date | null> {
   let best: string | null = null;
-  for (const source of ['25live', 'mock']) {
+  for (const source of ConnectorTypeSchema.options) {
     const r = await db.doc.send(
       new QueryCommand({
         TableName: db.table,

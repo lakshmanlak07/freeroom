@@ -1,7 +1,7 @@
-import { Duration } from 'aws-cdk-lib';
-import { Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
+import { ArnFormat, Duration, Stack } from 'aws-cdk-lib';
+import { PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import { FilterCriteria, FilterRule, StartingPosition } from 'aws-cdk-lib/aws-lambda';
-import { DynamoEventSource, SqsDlq } from 'aws-cdk-lib/aws-lambda-event-sources';
+import { DynamoEventSource, SqsDlq, SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import type { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { CfnSchedule } from 'aws-cdk-lib/aws-scheduler';
 import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
@@ -16,13 +16,15 @@ export class Async extends Construct {
   readonly syncFn: NodejsFunction;
   readonly onChangeFn: NodejsFunction;
   readonly dlq: Queue;
+  /** Campuses whose sync failed 3 times in a row (FreeRoom Global fan-out). */
+  readonly syncDlq: Queue;
   /** Dev/demo only: resets + re-seeds the demo every 2 hours. */
   readonly demoResetFn?: NodejsFunction;
 
   constructor(
     scope: Construct,
     id: string,
-    props: { stage: Stage; data: Data; demoReset?: boolean },
+    props: { stage: Stage; data: Data; demoReset?: boolean; checkIn?: boolean },
   ) {
     super(scope, id);
     const { data, stage } = props;
@@ -32,7 +34,8 @@ export class Async extends Construct {
       stage,
       entry: 'sweeperLambda.ts',
       timeoutSec: 60,
-      environment: env,
+      // features.checkIn: the sweeper also releases no-shows (start + 15 min, nobody checked in).
+      environment: { ...env, FEATURE_CHECKIN: String(!!props.checkIn) },
     });
     grantTable(
       this.sweeperFn,
@@ -41,7 +44,7 @@ export class Async extends Construct {
       ['SWEEP#*', 'RES#*', 'ROOM#*', 'USER#*'],
     );
     // ScheduleStalenessMinutes: read the latest sync runs.
-    grantTable(this.sweeperFn, data.table, ['Query'], ['SYNC#*']);
+    grantTable(this.sweeperFn, data.table, ['Query'], ['SYNC#*', 'TENANTS']);
 
     this.syncFn = apiFn(this, 'SyncFn', {
       stage,
@@ -59,7 +62,43 @@ export class Async extends Construct {
       [...READ, ...WRITE],
       ['ROOM#*', 'BLDG#*', 'CATALOG', 'SYNC#*', 'RES#*', 'USER#*', 'MOCK25LIVE'],
     );
+    grantTable(this.syncFn, data.table, ['GetItem', 'Query'], ['TENANTS']); // which campuses to sync
     data.twentyFiveLive.grantRead(this.syncFn);
+
+    // FreeRoom Global fan-out (PRD-GLOBAL §5.4): the 10-minute tick queues one message per campus;
+    // the FIFO group is the campus, so a campus never syncs twice at once.
+    this.syncDlq = new Queue(this, 'SyncDlq', {
+      fifo: true,
+      retentionPeriod: Duration.days(14),
+      encryption: QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+    });
+    const syncQueue = new Queue(this, 'SyncQueue', {
+      fifo: true,
+      visibilityTimeout: Duration.seconds(6 * 300), // 6 × the function timeout (AWS guidance)
+      encryption: QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+      deadLetterQueue: { queue: this.syncDlq, maxReceiveCount: 3 },
+    });
+    syncQueue.grantSendMessages(this.syncFn);
+    this.syncFn.addEnvironment('SYNC_QUEUE_URL', syncQueue.queueUrl);
+    this.syncFn.addEventSource(
+      new SqsEventSource(syncQueue, { batchSize: 1, reportBatchItemFailures: true }),
+    );
+    // BR-14: connector credentials are one secret per campus; only the sync role reads them.
+    this.syncFn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['secretsmanager:GetSecretValue'],
+        resources: [
+          Stack.of(this).formatArn({
+            service: 'secretsmanager',
+            resource: 'secret',
+            resourceName: `freeroom/${stage}/connector/*`,
+            arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+          }),
+        ],
+      }),
+    );
 
     // No kms:Decrypt here (RevealFn is the only decrypter), so SES email stays off in AWS for v1.
     this.onChangeFn = apiFn(this, 'OnChangeFn', {
@@ -109,8 +148,8 @@ export class Async extends Construct {
         state: 'ENABLED',
       });
     schedule('SweepEveryMinute', this.sweeperFn, 'rate(1 minute)');
-    schedule('SyncDaytime', this.syncFn, 'cron(0/10 6-22 * * ? *)', 'America/New_York'); // 06:00–22:50
-    schedule('SyncOvernight', this.syncFn, 'cron(0 23,0-5 * * ? *)', 'America/New_York'); // hourly 23:00–05:00
+    // One tick for every campus; dueForSync() applies day/overnight cadence in each campus's zone.
+    schedule('SyncTick', this.syncFn, 'cron(0/10 * * * ? *)');
 
     // Demo mode only (never prod): judges can break things; the demo heals itself every 2 h.
     if (props.demoReset && stage !== 'prod') {

@@ -30,6 +30,8 @@ beforeAll(async () => {
   const mock = new MockSource({ generateClasses: false, loadInjected: async () => [] });
   source = {
     name: mock.name,
+    capabilities: mock.capabilities,
+    healthCheck: () => mock.healthCheck(),
     listBuildings: () => mock.listBuildings(),
     listRooms: () => mock.listRooms(),
     listEvents: async (roomIds) => (roomIds.includes(CLASS.roomId) ? [CLASS] : []),

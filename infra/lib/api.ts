@@ -8,7 +8,7 @@ import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { Construct } from 'constructs';
 import type { Auth } from './auth';
 import type { Data } from './data';
-import { READ, WRITE, apiFn, devOrigins, grantTable, type Stage } from './fn';
+import { NATIVE_APP_ORIGINS, READ, WRITE, apiFn, devOrigins, grantTable, type Stage } from './fn';
 
 /** Every partition-key family the main API touches (see services/api/src/data/keys.ts). */
 export const API_KEYS = [
@@ -49,7 +49,13 @@ export class Api extends Construct {
       data: Data;
       auth: Auth;
       nlModelId?: string;
-      features?: { directions?: boolean; invites?: boolean };
+      features?: {
+        directions?: boolean;
+        invites?: boolean;
+        checkIn?: boolean;
+        reports?: boolean;
+        alerts?: boolean;
+      };
     },
   ) {
     super(scope, id);
@@ -66,6 +72,17 @@ export class Api extends Construct {
       ORIGIN_VERIFY_SECRET_ARN: data.originVerify.secretArn,
       FEATURE_DIRECTIONS: String(!!props.features?.directions),
       FEATURE_INVITES: String(!!props.features?.invites),
+      FEATURE_CHECKIN: String(!!props.features?.checkIn),
+      FEATURE_REPORTS: String(!!props.features?.reports),
+      FEATURE_ALERTS: String(!!props.features?.alerts),
+      // Weekly fairness cap for students and tutors, in minutes (-c weeklyCapMinutes=360). Off by default.
+      // One booking over the active limit when it starts within N minutes (-c lastMinuteMinutes=30).
+      ...(this.node.tryGetContext('lastMinuteMinutes') && {
+        LAST_MINUTE_MINUTES: String(this.node.tryGetContext('lastMinuteMinutes')),
+      }),
+      ...(this.node.tryGetContext('weeklyCapMinutes') && {
+        WEEKLY_CAP_MINUTES: String(this.node.tryGetContext('weeklyCapMinutes')),
+      }),
     };
 
     // ---- Main API: everything except /me and contact reveal. Encrypts contact, never decrypts.
@@ -80,9 +97,13 @@ export class Api extends Construct {
       this.apiFn,
       data.table,
       [...READ, ...WRITE, ...(props.demo ? ['Scan'] : [])],
-      // INVITE#<sha256> items exist only with group invites on.
-      [...API_KEYS, ...(props.features?.invites ? ['INVITE#*'] : [])],
+      // INVITE#<sha256> and CALFEED#<sha256> items exist only with group invites on.
+      [...API_KEYS, ...(props.features?.invites ? ['INVITE#*', 'CALFEED#*'] : [])],
     );
+    // Partitions that belong to no tenant: the directory is read-only here, the campus waitlist
+    // only counts requests and lists them for admins.
+    grantTable(this.apiFn, data.table, ['GetItem', 'Query'], ['TENANTS']);
+    grantTable(this.apiFn, data.table, ['UpdateItem', 'Query'], ['CAMPUSREQ']);
     // Walking directions: one action on the AWS-provided routing provider, nothing else.
     if (props.features?.directions) {
       this.apiFn.addToRolePolicy(
@@ -120,9 +141,9 @@ export class Api extends Construct {
     data.originVerify.grantRead(this.revealFn);
 
     // The SPA reaches the API same-origin through CloudFront (/api/*), so CORS is only for the
-    // local Vite dev server against the dev stage. (Listing the CloudFront origin here would
-    // also create a CloudFront ↔ API dependency cycle.)
-    const corsOrigins = devOrigins(stage);
+    // local Vite dev server against the dev stage and for the native apps (FreeRoom Global).
+    // (Listing the CloudFront origin here would also create a CloudFront ↔ API dependency cycle.)
+    const corsOrigins = [...devOrigins(stage), ...NATIVE_APP_ORIGINS];
     this.httpApi = new HttpApi(this, 'Http', {
       apiName: `freeroom-${stage}`,
       corsPreflight: corsOrigins.length
@@ -135,7 +156,13 @@ export class Api extends Construct {
               CorsHttpMethod.DELETE,
               CorsHttpMethod.OPTIONS,
             ],
-            allowHeaders: ['authorization', 'content-type', 'idempotency-key', 'x-correlation-id'],
+            allowHeaders: [
+              'authorization',
+              'content-type',
+              'idempotency-key',
+              'x-correlation-id',
+              'x-freeroom-tenant', // the campus the native app's user picked
+            ],
             exposeHeaders: ['x-correlation-id'],
             maxAge: Duration.hours(1),
           }
@@ -158,7 +185,9 @@ export class Api extends Construct {
       '/rooms/{roomId}',
       '/rooms/{roomId}/schedule',
       // Group invites: the public preview + calendar file work signed out (safe fields only).
-      ...(props.features?.invites ? ['/invites/{token}', '/invites/{token}/calendar.ics'] : []),
+      ...(props.features?.invites
+        ? ['/invites/{token}', '/invites/{token}/calendar.ics', '/calendar-feeds/{token}/feed.ics']
+        : []),
     ]) {
       this.httpApi.addRoutes({ path, methods: [GET], integration: api });
     }

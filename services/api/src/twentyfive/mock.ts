@@ -2,13 +2,8 @@
  * Deterministic UMass-like campus in raw 25Live shape. The same raw records feed MockSource
  * (through mapper.ts, so the mapper is exercised) and the /mock25live/* endpoints.
  */
-import {
-  addDays,
-  campusLocalToUtc,
-  formatCampus,
-  overlaps,
-  type ClassEvent,
-} from '@freeroom/domain';
+import { addDays, overlaps, type ClassEvent } from '@freeroom/domain';
+import { campusLocalToUtc, formatCampus } from '../tenantTime';
 import { CAMPUS_BUILDINGS } from './campus';
 import { mapReservation, mapSpace, type RawReservation, type RawSpace } from './mapper';
 import type { ScheduleSource, SourceRoom } from './source';
@@ -121,7 +116,16 @@ export function mockSpaces(): RawSpace[] {
         space_name: `${b.buildingId} ${num}`,
         max_capacity: pick(r, CAPACITIES),
         building_code: b.buildingId,
-        features: FEATURES.filter(() => r() < 0.55).map((feature_name) => ({ feature_name })),
+        features: [
+          ...FEATURES.filter(() => r() < 0.55).map((feature_name) => ({ feature_name })),
+          // A fixed few rooms, outside the seeded random sequence so nothing else shifts.
+          ...(i % 4 === 0 ? [{ feature_name: 'Hearing Loop' }] : []),
+          ...(i % 6 === 1 ? [{ feature_name: 'Sensory Friendly' }] : []),
+          ...(i % 3 === 2 ? [{ feature_name: 'Quiet' }] : []),
+          ...(i % 2 === 0 ? [{ feature_name: 'Natural Light' }] : []),
+          ...(i % 3 === 1 ? [{ feature_name: 'Movable Furniture' }] : []),
+          ...(i % 5 === 3 ? [{ feature_name: 'Food Allowed' }] : []),
+        ],
       };
     });
   });
@@ -196,6 +200,17 @@ export function mockReservations(from: Date, to: Date): RawReservation[] {
 
 export class MockSource implements ScheduleSource {
   readonly name = 'mock';
+  // Seeded demo data, never real classes: a mock campus cannot pass the Class Data Gate.
+  readonly capabilities = {
+    classes: 'none',
+    roomMetadata: true,
+    incremental: false,
+    minPollMinutes: 10,
+  } as const;
+
+  async healthCheck() {
+    return { ok: true, detail: 'seeded demo data' };
+  }
   constructor(
     private readonly opts: {
       /** false = only injected classes (deterministic tests). */
@@ -216,7 +231,7 @@ export class MockSource implements ScheduleSource {
 
   async listEvents(roomIds: readonly string[], from: Date, to: Date): Promise<ClassEvent[]> {
     const rooms = await this.listRooms();
-    const bySpace = new Map(rooms.map((r) => [r.twentyFiveLiveId, r.roomId]));
+    const bySpace = new Map(rooms.map((r) => [Number(r.sourceId), r.roomId]));
     const raw = [
       ...(this.opts.generateClasses === false ? [] : mockReservations(from, to)),
       ...((await this.opts.loadInjected?.()) ?? []),

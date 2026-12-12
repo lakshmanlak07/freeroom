@@ -3,7 +3,8 @@
  * VTIMEZONE for America/New_York, DTSTART/DTEND in campus local time with TZID, a stable UID,
  * SEQUENCE = reservation version (bumps on every change), and a 15-minute VALARM.
  */
-import { formatCampus } from '@freeroom/domain';
+import { currentTimeZone } from './tenantContext';
+import { formatCampus } from './tenantTime';
 
 export interface IcsEvent {
   uid: string;
@@ -69,20 +70,35 @@ const VTIMEZONE = [
   'END:VTIMEZONE',
 ];
 
-export function buildIcs(e: IcsEvent): string {
+export const buildIcs = (e: IcsEvent) => buildCalendar([e]);
+
+/** One calendar with any number of events (a single invite, or a subscription feed). */
+export function buildCalendar(events: readonly IcsEvent[], name?: string): string {
+  const nyc = currentTimeZone() === 'America/New_York';
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//FreeRoom//Campus Rooms//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    ...VTIMEZONE,
+    ...(name ? [`X-WR-CALNAME:${escapeText(name)}`] : []),
+    ...(nyc ? VTIMEZONE : []),
+    ...events.flatMap((e) => vevent(e, nyc)),
+    'END:VCALENDAR',
+  ];
+  return `${lines.map(fold).join('\r\n')}\r\n`;
+}
+
+function vevent(e: IcsEvent, nyc: boolean): string[] {
+  return [
     'BEGIN:VEVENT',
     `UID:${e.uid}`,
     `SEQUENCE:${e.sequence}`,
     `DTSTAMP:${utc(e.stamp)}`,
-    `DTSTART;TZID=America/New_York:${local(e.start)}`,
-    `DTEND;TZID=America/New_York:${local(e.end)}`,
+    // FreeRoom Global: other campuses use UTC times (RFC 5545 form 2), which every calendar
+    // converts to the viewer's zone; New York keeps its v1 VTIMEZONE output byte for byte.
+    nyc ? `DTSTART;TZID=America/New_York:${local(e.start)}` : `DTSTART:${utc(e.start)}`,
+    nyc ? `DTEND;TZID=America/New_York:${local(e.end)}` : `DTEND:${utc(e.end)}`,
     `SUMMARY:${escapeText(e.summary)}`,
     `LOCATION:${escapeText(e.location)}`,
     `DESCRIPTION:${escapeText(e.description)}`,
@@ -95,7 +111,5 @@ export function buildIcs(e: IcsEvent): string {
     `DESCRIPTION:${escapeText(`${e.summary} starts in 15 minutes`)}`,
     'END:VALARM',
     'END:VEVENT',
-    'END:VCALENDAR',
   ];
-  return `${lines.map(fold).join('\r\n')}\r\n`;
 }

@@ -7,6 +7,7 @@
  *   on the reservation META, guarded by a condition so attendees + owner never exceed capacity.
  *   Attendees are not owners (BR-4): they can't confirm, cancel or transfer.
  */
+import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import { GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { AppError } from '../errors';
@@ -102,7 +103,7 @@ export async function resolveInvite(db: Db, token: string, now: Date) {
   );
   const item = r.Item;
   if (!item) return null;
-  const stored = Buffer.from(String(item.PK).slice('INVITE#'.length), 'hex');
+  const stored = Buffer.from(String(item.PK).slice(keys.invite('').PK.length), 'hex');
   const want = Buffer.from(tokenHash, 'hex');
   if (stored.length !== want.length || !timingSafeEqual(stored, want)) return null;
   if ((item.ttl as number) * 1000 <= now.getTime()) return null; // expired, TTL not yet swept
@@ -281,4 +282,57 @@ export async function listJoined(db: Db, userId: string, now: Date) {
   const recs = await Promise.all(items.map((i) => getReservation(db, i.reservationId as string)));
   const nowIso = now.toISOString();
   return recs.filter((r): r is ReservationRecord => !!r && r.end > nowIso);
+}
+
+/**
+ * Calendar subscription (FEATURE_BACKLOG 45): one private feed link per user. Only SHA-256(token)
+ * is stored. `token: null` revokes; a new token replaces the old one in the same transaction.
+ */
+export async function setCalendarFeed(db: Db, userId: string, token: string | null) {
+  const tokenHash = token ? hashInviteToken(token) : null;
+  // The ref write is conditioned on the token we read, so two rotations at once can't leave a
+  // live token that no ref points to (it could never be revoked). The loser re-reads and retries.
+  for (let attempt = 0; ; attempt++) {
+    const ref = await db.doc.send(
+      new GetCommand({
+        TableName: db.table,
+        Key: keys.calendarFeedRef(userId),
+        ConsistentRead: true,
+      }),
+    );
+    const old = ref.Item?.tokenHash as string | undefined;
+    const cond = old
+      ? { ConditionExpression: 'tokenHash = :old', ExpressionAttributeValues: { ':old': old } }
+      : { ConditionExpression: 'attribute_not_exists(PK)' };
+    const items: TxItem[] = [
+      ...(old ? [{ Delete: { TableName: db.table, Key: keys.calendarFeed(old) } }] : []),
+      tokenHash
+        ? {
+            Put: {
+              TableName: db.table,
+              Item: { ...keys.calendarFeedRef(userId), tokenHash },
+              ...cond,
+            },
+          }
+        : { Delete: { TableName: db.table, Key: keys.calendarFeedRef(userId), ...cond } },
+      ...(tokenHash
+        ? [{ Put: { TableName: db.table, Item: { ...keys.calendarFeed(tokenHash), userId } } }]
+        : []),
+    ];
+    try {
+      await db.doc.send(new TransactWriteCommand({ TransactItems: items }));
+      return;
+    } catch (e) {
+      if (!(e instanceof TransactionCanceledException) || attempt >= 4) throw e;
+    }
+  }
+}
+
+/** The user a feed token belongs to, or null (unknown and revoked look the same). */
+export async function resolveCalendarFeed(db: Db, token: string): Promise<string | null> {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
+  const r = await db.doc.send(
+    new GetCommand({ TableName: db.table, Key: keys.calendarFeed(hashInviteToken(token)) }),
+  );
+  return (r.Item?.userId as string | undefined) ?? null;
 }

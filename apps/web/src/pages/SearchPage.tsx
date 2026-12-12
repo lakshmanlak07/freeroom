@@ -1,16 +1,35 @@
+import { nextClassToday } from '@freeroom/domain';
 import type { Equipment, RoomSearchQuery } from '@freeroom/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { RotateCcw, SearchX, SlidersHorizontal, TriangleAlert } from 'lucide-react';
+import {
+  CalendarClock,
+  RotateCcw,
+  SearchX,
+  SlidersHorizontal,
+  Star,
+  TriangleAlert,
+} from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '@/auth/AuthProvider';
 import { EmptyState, Skeleton } from '@/components/EmptyState';
-import { EQUIPMENT } from '@/components/Equipment';
+import { EQUIPMENT, ROOM_TYPES } from '@/components/Equipment';
+import { useFavourites } from '@/components/FavouriteButton';
 import { RoomCard } from '@/components/RoomCard';
 import { PeopleInput } from '@/components/PeopleInput';
 import { SearchChips, filtersToParams } from '@/components/SearchChips';
 import { Button, inputClass } from '@/components/ui/button';
-import { addDays, campusDay, campusLocalToUtc, isDay, isHm } from '@/lib/time';
+import {
+  addDays,
+  campusDay,
+  campusLocalToUtc,
+  campusTimeZone,
+  fmtTime,
+  formatCampus,
+  isDay,
+  isHm,
+  useNow,
+} from '@/lib/time';
 import { cn } from '@/lib/utils';
 
 const SORTS: { value: NonNullable<RoomSearchQuery['sort']>; label: string }[] = [
@@ -58,11 +77,13 @@ export function SearchPage() {
     building: get('building') || undefined,
     minCapacity: Number(get('minCapacity')) || undefined,
     equipment,
+    type: get('type') in ROOM_TYPES ? get('type') : undefined,
     freeNow: get('freeNow') === '1',
     ...(windowValid && {
       freeFrom: campusLocalToUtc(`${date}T${from}`).toISOString(),
       freeTo: campusLocalToUtc(`${date}T${to}`).toISOString(),
     }),
+    minFreeMinutes: Number(get('minFree')) || undefined,
     sort: get('sort') || undefined,
   };
 
@@ -79,12 +100,17 @@ export function SearchPage() {
   });
 
   const q = get('q').trim().toLowerCase();
+  const favourites = useFavourites();
+  const navigate = useNavigate();
+  const favOnly = get('fav') === '1'; // device-only list, so this filter never reaches the API
   const results = useMemo(
     () =>
       (rooms.data?.rooms ?? []).filter(
-        (r) => !q || `${r.name} ${r.buildingName} ${r.buildingId}`.toLowerCase().includes(q),
+        (r) =>
+          (!favOnly || favourites.includes(r.roomId)) &&
+          (!q || `${r.name} ${r.buildingName} ${r.buildingId}`.toLowerCase().includes(q)),
       ),
-    [rooms.data, q],
+    [rooms.data, q, favOnly, favourites],
   );
   const META = ['q', 'nl', 'asked', 'src'];
   const filtersActive = [...sp.keys()].some((k) => !META.includes(k));
@@ -200,6 +226,36 @@ export function SearchPage() {
               ))}
             </select>
           </label>
+          <label className="text-sm font-medium">
+            Free for at least
+            <select
+              className={`${inputClass} mt-1`}
+              value={get('minFree')}
+              onChange={(e) => set({ minFree: e.target.value || null })}
+            >
+              <option value="">Any length</option>
+              <option value="30">30 minutes</option>
+              <option value="60">1 hour</option>
+              <option value="120">2 hours</option>
+              <option value="180">3 hours</option>
+            </select>
+          </label>
+          <label className="text-sm font-medium">
+            Room type
+            <select
+              className={`${inputClass} mt-1`}
+              value={get('type')}
+              onChange={(e) => set({ type: e.target.value || null })}
+            >
+              <option value="">Any type</option>
+              {Object.entries(ROOM_TYPES).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <NextClassFilter onPick={set} />
           <div className="flex items-end">
             <button
               type="button"
@@ -292,13 +348,34 @@ export function SearchPage() {
           </fieldset>
         </form>
 
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <p className="text-sm text-muted" aria-live="polite">
             {rooms.isLoading
               ? 'Loading rooms…'
               : `${results.length} room${results.length === 1 ? '' : 's'}`}
-            {rooms.isFetching && !rooms.isLoading && ' · refreshing'}
+            {rooms.isFetching && !rooms.isLoading && <span aria-hidden> · refreshing</span>}
           </p>
+          {/* One tap: the first free room in the current order (nearest or longest free). */}
+          <Button
+            size="sm"
+            className="ml-auto"
+            disabled={!results.some((r) => r.status === 'FREE')}
+            onClick={() =>
+              navigate(
+                `/rooms/${encodeURIComponent(results.find((r) => r.status === 'FREE')!.roomId)}`,
+              )
+            }
+          >
+            Find me a room
+          </Button>
+          <Button
+            variant={favOnly ? 'default' : 'outline'}
+            size="sm"
+            aria-pressed={favOnly}
+            onClick={() => set({ fav: favOnly ? null : '1' })}
+          >
+            <Star className={cn('size-4', favOnly && 'fill-current')} aria-hidden /> Favourites
+          </Button>
           {filtersActive && (
             <Button
               variant="ghost"
@@ -348,7 +425,11 @@ export function SearchPage() {
           <EmptyState
             icon={SearchX}
             title="No rooms match"
-            body="Try fewer equipment filters, a smaller capacity, or a different time."
+            body={
+              favOnly
+                ? 'None of your favourite rooms match. Tap the star on a room to add it.'
+                : 'Try fewer equipment filters, a smaller capacity, or a different time.'
+            }
             action={
               filtersActive || q ? (
                 <Button variant="outline" onClick={() => setSp({}, { replace: true })}>
@@ -359,6 +440,76 @@ export function SearchPage() {
           />
         )}
       </div>
+    </div>
+  );
+}
+
+const TIMETABLE_KEY = 'freeroom.timetable';
+const SLOT_MS = 15 * 60_000;
+
+/**
+ * "Free until my next class" (backlog 17): import a timetable (.ics) once; it stays on this device
+ * only. One tap then searches rooms free from now until the next class today.
+ */
+function NextClassFilter({ onPick }: { onPick: (p: Record<string, string>) => void }) {
+  const now = useNow(60_000);
+  const [ics, setIcs] = useState(() => {
+    try {
+      return localStorage.getItem(TIMETABLE_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const next = ics ? nextClassToday(ics, now, campusTimeZone()) : null;
+  const [msg, setMsg] = useState('');
+  const load = async (file: File | undefined) => {
+    if (!file) return;
+    const text = await file.text().catch(() => '');
+    if (!/BEGIN:VEVENT/.test(text)) {
+      setMsg('That file has no classes in it. Export your timetable as an .ics calendar file.');
+      return;
+    }
+    setIcs(text.slice(0, 1_000_000));
+    setMsg('Timetable added. It stays on this device.');
+    try {
+      localStorage.setItem(TIMETABLE_KEY, text.slice(0, 1_000_000));
+    } catch {
+      // private mode: works for this visit only
+    }
+  };
+  const from = new Date(Math.ceil(now.getTime() / SLOT_MS) * SLOT_MS);
+  return (
+    <div className="flex flex-col justify-end gap-1 text-sm font-medium">
+      {next && next > from ? (
+        <Button
+          variant="outline"
+          onClick={() =>
+            onPick({
+              date: campusDay(now),
+              from: formatCampus(from, 'HH:mm'),
+              to: formatCampus(next, 'HH:mm'),
+              freeNow: '',
+            })
+          }
+        >
+          <CalendarClock className="size-4" aria-hidden /> Free until my next class ({fmtTime(next)}
+          )
+        </Button>
+      ) : (
+        <label className="flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-line px-3 focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-slate">
+          <CalendarClock className="size-4" aria-hidden />
+          {ics ? 'No more classes today' : 'Add my timetable (.ics)'}
+          <input
+            type="file"
+            accept=".ics,text/calendar"
+            className="sr-only"
+            onChange={(e) => void load(e.target.files?.[0])}
+          />
+        </label>
+      )}
+      <p role="status" className="text-xs font-normal text-muted">
+        {msg}
+      </p>
     </div>
   );
 }

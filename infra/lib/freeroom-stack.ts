@@ -31,7 +31,13 @@ export interface FreeRoomStackProps extends StackProps {
   /** Public demo site linked from the (non-demo) prod landing page. */
   demoUrl?: string;
   /** Feature flags (walking directions, group invites): on in dev, off in prod until approved. */
-  features?: { directions?: boolean; invites?: boolean };
+  features?: {
+    directions?: boolean;
+    invites?: boolean;
+    checkIn?: boolean;
+    reports?: boolean;
+    alerts?: boolean;
+  };
 }
 
 /** The ONE FreeRoom stack per stage (CLAUDE.md), composed of constructs. */
@@ -69,11 +75,17 @@ export class FreeRoomStack extends Stack {
     // The SPA calls the API through CloudFront (/api/*), so WAF + HTTPS + headers cover it.
     // CloudFormation resolves the secret at deploy time (dynamic reference); it never sits in git.
     const apiUrl = web.routeApi(api.httpApi, data.originVerify.secretValue.unsafeUnwrap());
-    const async = new Async(this, 'Async', { stage, data, demoReset: props.demoMode });
+    const async = new Async(this, 'Async', {
+      stage,
+      data,
+      demoReset: props.demoMode,
+      checkIn: !!props.features?.checkIn,
+    });
     const obs = new Observability(this, 'Observability', {
       stage,
       alarmEmail: props.alarmEmail,
       dlq: async.dlq,
+      syncDlq: async.syncDlq,
       httpApi: api.httpApi,
       fns: [
         api.apiFn,
@@ -95,6 +107,9 @@ export class FreeRoomStack extends Stack {
       features: {
         directions: !!props.features?.directions,
         invites: !!props.features?.invites,
+        checkIn: !!props.features?.checkIn,
+        reports: !!props.features?.reports,
+        alerts: !!props.features?.alerts,
       },
     });
 

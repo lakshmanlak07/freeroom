@@ -26,6 +26,11 @@ export const ERROR_STATUS = {
   RATE_LIMITED: 429,
   ROOM_FULL: 409, // invite join would exceed room capacity
   ROUTING_UNAVAILABLE: 503, // walking directions provider failed
+  // FreeRoom Global (PRD-GLOBAL §3)
+  TENANT_NOT_FOUND: 404, // no tenant for this host / email domain
+  TENANT_MISMATCH: 403, // BR-11: token tenant ≠ host tenant
+  TENANT_SUSPENDED: 403,
+  TENANT_PREVIEW_ONLY: 403, // BR-12: browse only until class data is live
   INTERNAL: 500,
 } as const;
 

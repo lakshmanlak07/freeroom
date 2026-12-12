@@ -3,7 +3,8 @@
  * enable them in prod (CLAUDE.md: never enable demo endpoints in prod). Demo routes are admin-only.
  */
 import { IsoDateTime } from '@freeroom/shared';
-import { addDays, campusDay, campusDayStart, can } from '@freeroom/domain';
+import { addDays, can } from '@freeroom/domain';
+import { campusDay, campusDayStart } from '../tenantTime';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { Ctx, Env } from '../app';

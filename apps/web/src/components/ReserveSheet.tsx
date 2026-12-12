@@ -24,6 +24,7 @@ import type { ReservationDetail } from '@freeroom/shared';
 import { useToast } from './Toast';
 import type { ScheduleItem } from './TimelineBlock';
 import { Button, inputClass } from './ui/button';
+import { haptic } from '@/lib/native';
 
 const SLOT = 15 * 60_000;
 const ROLE_LABEL: Record<Role, string> = {
@@ -61,6 +62,8 @@ function explain(e: unknown): string {
     case 'SLOT_TAKEN':
       return 'Someone just booked this; the timeline was refreshed. Pick another time.';
     case 'QUOTA_EXCEEDED':
+      // Weekly cap and no-show pause: the server's sentence says which limit and until when.
+      if (e.details?.maxWeeklyMinutes || e.details?.pausedUntil) return e.message;
       return `You already have the maximum number of active reservations${e.details?.maxActive ? ` (${e.details.maxActive})` : ''}. Cancel one first.`;
     case 'SCHEDULE_UNAVAILABLE':
       return 'The class schedule couldn’t be verified right now, so we can’t safely book. Try again in a minute.';
@@ -155,6 +158,7 @@ export function ReserveSheet({
     onSuccess: (r) => {
       onChanged();
       celebrate();
+      void haptic('success');
       toast({
         tone: 'success',
         title: `Reserved ${room.name}`,

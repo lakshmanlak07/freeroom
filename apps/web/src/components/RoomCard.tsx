@@ -3,6 +3,7 @@ import { ChevronRight, Footprints, Users } from 'lucide-react';
 import { Link } from 'react-router';
 import { useFeature } from '@/config';
 import { EquipmentList } from './Equipment';
+import { FavouriteButton } from './FavouriteButton';
 import { StatusChip } from './StatusChip';
 
 /**
@@ -25,10 +26,13 @@ export function RoomCard({ room }: { room: RoomWithStatus }) {
           </h3>
           <p className="truncate text-sm text-muted">{room.buildingName}</p>
         </div>
-        <ChevronRight
-          className="mt-1 size-5 shrink-0 text-tan transition group-hover:translate-x-0.5"
-          aria-hidden
-        />
+        <div className="flex shrink-0 items-center">
+          <FavouriteButton roomId={room.roomId} roomName={room.name} className="-my-2" />
+          <ChevronRight
+            className="size-5 shrink-0 text-tan transition group-hover:translate-x-0.5"
+            aria-hidden
+          />
+        </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <StatusChip status={room.status} freeUntil={room.freeUntil} />

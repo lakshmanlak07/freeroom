@@ -10,19 +10,22 @@ import {
   type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import {
-  campusDay,
-  campusDaysOf,
+  STRIKE_WINDOW_DAYS,
   coveringSlots,
+  earlyEnd,
   enumerateSlots,
   findClassConflicts,
+  noShowAt,
   type ClassEvent,
 } from '@freeroom/domain';
+import { campusDay, campusDaysOf } from '../tenantTime';
 import type { ReleaseReason, ReservationEventType, ReservationStatus } from '@freeroom/shared';
 import { randomUUID } from 'node:crypto';
 import { currentCorrelationId } from '../correlation';
 import { AppError } from '../errors';
 import { batchGet, queryAll, ttlFrom, type Db, type Item } from './db';
 import { keys } from './keys';
+import { notifyFollowers } from './notifications';
 import { getRoomDay } from './schedule';
 
 export interface ReservationRecord {
@@ -38,6 +41,9 @@ export interface ReservationRecord {
   createdAt: string;
   cutoffAt: string;
   confirmedAt: string | null;
+  /** Check-in (features.checkIn). Absent until someone checks in (conditions use attribute_not_exists). */
+  checkedInAt?: string;
+  runningLate?: boolean;
   version: number;
 }
 
@@ -72,7 +78,18 @@ export const toRecord = (i: Item): ReservationRecord => ({
   createdAt: i.createdAt as string,
   cutoffAt: i.cutoffAt as string,
   confirmedAt: (i.confirmedAt as string | undefined) ?? null,
+  ...(i.checkedInAt ? { checkedInAt: i.checkedInAt as string } : {}),
+  ...(i.runningLate ? { runningLate: true } : {}),
   version: i.version as number,
+});
+
+/**
+ * Sparse GSI4 entry for the no-show sweep, written whenever a reservation becomes CONFIRMED and
+ * removed at check-in. Harmless while features.checkIn is off: nothing reads it.
+ */
+export const noShowIndex = (rec: Pick<ReservationRecord, 'id' | 'start'>, late = false) => ({
+  GSI4PK: keys.gsi4.sweepNoShow,
+  GSI4SK: keys.gsi4.sk(noShowAt(new Date(rec.start), late).toISOString(), rec.id),
 });
 
 export const eventPut = (
@@ -246,10 +263,11 @@ export async function createReservation(db: Db, input: CreateInput): Promise<Cre
             GSI1SK: keys.gsi1.resSk(rec.start, rec.id),
             GSI2PK: keys.gsi2.userPk(rec.ownerId),
             GSI2SK: keys.gsi2.resSk(rec.start),
-            ...(rec.status === 'PENDING_CONFIRMATION' && {
-              GSI4PK: keys.gsi4.sweepRes,
-              GSI4SK: keys.gsi4.sk(rec.cutoffAt, rec.id),
-            }),
+            ...(rec.status === 'PENDING_CONFIRMATION'
+              ? { GSI4PK: keys.gsi4.sweepRes, GSI4SK: keys.gsi4.sk(rec.cutoffAt, rec.id) }
+              : rec.checkedInAt
+                ? {} // already here (demo seed): nothing for the no-show sweep
+                : noShowIndex(rec)),
           },
           ConditionExpression: 'attribute_not_exists(PK)',
         },
@@ -294,6 +312,14 @@ export async function createReservation(db: Db, input: CreateInput): Promise<Cre
           ConditionExpression: 'attribute_not_exists(PK)',
         },
       })),
+      // LAST, so the positions LOCK0 + i (cancellation-reason mapping) never move: a pointer in
+      // the user's own partition, so account deletion can find the idempotency record above.
+      {
+        Put: {
+          TableName: db.table,
+          Item: { ...keys.idempotencyRef(idem.userId, idem.key), ttl: ttlFrom(now, 1) },
+        },
+      },
     ];
 
     try {
@@ -366,10 +392,12 @@ export async function confirmReservation(
               TableName: db.table,
               Key: keys.reservation(rec.id),
               UpdateExpression:
-                'SET #s = :c, confirmedAt = :now, version = version + :one REMOVE GSI4PK, GSI4SK',
+                'SET #s = :c, confirmedAt = :now, version = version + :one, GSI4PK = :np, GSI4SK = :ns',
               ConditionExpression: '#s = :p AND cutoffAt > :now AND ownerId = :owner',
               ExpressionAttributeNames: { '#s': 'status' },
               ExpressionAttributeValues: {
+                ':np': noShowIndex(rec).GSI4PK,
+                ':ns': noShowIndex(rec).GSI4SK,
                 ':c': 'CONFIRMED',
                 ':p': 'PENDING_CONFIRMATION',
                 ':now': nowIso,
@@ -443,6 +471,7 @@ export async function cancelReservation(
         ],
       }),
     );
+    await notifyFollowers(db, rec, now);
     return true;
   } catch (e) {
     if (reasonCodes(e).includes('ConditionalCheckFailed')) return false;
@@ -541,8 +570,24 @@ export async function releaseForClassConflict(
 }
 
 /** Sweeper (BR-6): unconfirmed at cutoff → RELEASED (UNCONFIRMED). Idempotent via condition. */
-export async function releaseUnconfirmed(db: Db, rec: ReservationRecord, now: Date) {
+export const releaseUnconfirmed = (db: Db, rec: ReservationRecord, now: Date) =>
+  sweeperRelease(db, rec, now, 'UNCONFIRMED');
+
+/**
+ * Sweeper (features.checkIn): CONFIRMED, nobody checked in, grace over, not ended → RELEASED
+ * (NO_SHOW). Only this reservation's own locks are deleted (`resId = :id`), never a class lock.
+ */
+export const releaseNoShow = (db: Db, rec: ReservationRecord, now: Date) =>
+  sweeperRelease(db, rec, now, 'NO_SHOW');
+
+async function sweeperRelease(
+  db: Db,
+  rec: ReservationRecord,
+  now: Date,
+  why: 'UNCONFIRMED' | 'NO_SHOW',
+) {
   const nowIso = now.toISOString();
+  const noShow = why === 'NO_SHOW';
   try {
     await db.doc.send(
       new TransactWriteCommand({
@@ -553,19 +598,35 @@ export async function releaseUnconfirmed(db: Db, rec: ReservationRecord, now: Da
               Key: keys.reservation(rec.id),
               UpdateExpression:
                 'SET #s = :r, releaseReason = :why, version = version + :one REMOVE GSI4PK, GSI4SK',
-              ConditionExpression: '#s = :p AND cutoffAt <= :now AND ownerId = :owner',
-              ExpressionAttributeNames: { '#s': 'status' },
+              ConditionExpression: noShow
+                ? '#s = :p AND ownerId = :owner AND attribute_not_exists(checkedInAt) AND GSI4SK <= :due AND #e > :now'
+                : '#s = :p AND cutoffAt <= :now AND ownerId = :owner',
+              ExpressionAttributeNames: { '#s': 'status', ...(noShow && { '#e': 'end' }) },
               ExpressionAttributeValues: {
                 ':r': 'RELEASED',
-                ':why': 'UNCONFIRMED',
+                ':why': why,
                 ':owner': rec.ownerId,
-                ':p': 'PENDING_CONFIRMATION',
+                ':p': noShow ? 'CONFIRMED' : 'PENDING_CONFIRMATION',
                 ':now': nowIso,
                 ':one': 1,
+                ...(noShow && { ':due': keys.gsi4.dueBy(nowIso) }),
               },
             },
           },
           quotaRemove(db, rec.ownerId, rec.id),
+          ...(noShow
+            ? [
+                {
+                  Put: {
+                    TableName: db.table,
+                    Item: {
+                      ...keys.strike(rec.ownerId, nowIso, rec.id),
+                      ttl: ttlFrom(now, STRIKE_WINDOW_DAYS + 1),
+                    },
+                  },
+                } satisfies TxItem,
+              ]
+            : []),
           eventPut(
             db,
             rec.id,
@@ -574,7 +635,7 @@ export async function releaseUnconfirmed(db: Db, rec: ReservationRecord, now: Da
               type: 'RELEASED',
               at: nowIso,
               actorId: null,
-              reason: 'UNCONFIRMED',
+              reason: why,
               notify: [rec.ownerId, ...(await attendeeIdsOf(db, rec.id))],
             },
             now,
@@ -590,6 +651,7 @@ export async function releaseUnconfirmed(db: Db, rec: ReservationRecord, now: Da
         ],
       }),
     );
+    await notifyFollowers(db, rec, now);
     return true;
   } catch (e) {
     if (reasonCodes(e).includes('ConditionalCheckFailed')) return false;
@@ -608,4 +670,301 @@ export async function listDueUnconfirmed(db: Db, now: Date) {
     },
   });
   return items.map(toRecord);
+}
+
+/** No-show candidates: CONFIRMED, not checked in, grace period over within the last day. */
+export async function listDueNoShows(db: Db, now: Date) {
+  const items = await queryAll(db, {
+    IndexName: 'GSI4',
+    KeyConditionExpression: 'GSI4PK = :p AND GSI4SK BETWEEN :lo AND :hi',
+    ExpressionAttributeValues: {
+      ':p': keys.gsi4.sweepNoShow,
+      // Older entries belong to reservations that ended long ago (max length is 4h).
+      ':lo': new Date(now.getTime() - 24 * 3_600_000).toISOString(),
+      ':hi': keys.gsi4.dueBy(now.toISOString()),
+    },
+  });
+  return items.map(toRecord);
+}
+
+const CONFIRMED_MINE = {
+  ConditionExpression: '#s = :c AND ownerId = :owner',
+  ExpressionAttributeNames: { '#s': 'status' },
+} as const;
+
+/** One conditional update of the reservation + its audit event. False = it changed under us. */
+async function act(
+  db: Db,
+  rec: ReservationRecord,
+  update: {
+    UpdateExpression: string;
+    ConditionExpression?: string;
+    ExpressionAttributeNames?: Record<string, string>;
+    ExpressionAttributeValues?: Record<string, unknown>;
+  },
+  event: Omit<ResEvent, 'eventId' | 'at'>,
+  now: Date,
+  more: TxItem[] = [],
+): Promise<(string | undefined)[] | null> {
+  try {
+    await db.doc.send(
+      new TransactWriteCommand({
+        TransactItems: [
+          {
+            Update: {
+              TableName: db.table,
+              Key: keys.reservation(rec.id),
+              ...update,
+              ConditionExpression: [CONFIRMED_MINE.ConditionExpression, update.ConditionExpression]
+                .filter(Boolean)
+                .join(' AND '),
+              ExpressionAttributeNames: {
+                ...CONFIRMED_MINE.ExpressionAttributeNames,
+                ...update.ExpressionAttributeNames,
+              },
+              ExpressionAttributeValues: {
+                ':c': 'CONFIRMED',
+                ':owner': rec.ownerId,
+                ':one': 1,
+                ...update.ExpressionAttributeValues,
+              },
+            },
+          },
+          eventPut(db, rec.id, 0, { ...event, at: now.toISOString() }, now),
+          ...more,
+        ],
+      }),
+    );
+    return null;
+  } catch (e) {
+    const codes = reasonCodes(e);
+    if (!codes.length) throw e;
+    return codes;
+  }
+}
+
+/** Check in: stamps checkedInAt (once) and takes the reservation out of the no-show sweep. */
+export async function checkIn(db: Db, rec: ReservationRecord, actorId: string, now: Date) {
+  const failed = await act(
+    db,
+    rec,
+    {
+      UpdateExpression: 'SET checkedInAt = :now, version = version + :one REMOVE GSI4PK, GSI4SK',
+      ConditionExpression: 'attribute_not_exists(checkedInAt) AND #e > :now',
+      ExpressionAttributeNames: { '#e': 'end' },
+      ExpressionAttributeValues: { ':now': now.toISOString() },
+    },
+    { type: 'CHECKED_IN', actorId },
+    now,
+  );
+  return !failed;
+}
+
+/** Running late (once): the no-show release moves from start + 15 min to start + 30 min. */
+export async function runLate(db: Db, rec: ReservationRecord, now: Date) {
+  const late = noShowIndex(rec, true);
+  const failed = await act(
+    db,
+    rec,
+    {
+      UpdateExpression:
+        'SET runningLate = :t, GSI4PK = :np, GSI4SK = :ns, version = version + :one',
+      ConditionExpression:
+        'attribute_not_exists(checkedInAt) AND attribute_not_exists(runningLate)',
+      ExpressionAttributeValues: { ':t': true, ':np': late.GSI4PK, ':ns': late.GSI4SK },
+    },
+    { type: 'RUNNING_LATE', actorId: rec.ownerId },
+    now,
+  );
+  return !failed;
+}
+
+/**
+ * End early: the reservation ends at the next slot boundary and becomes COMPLETED; the slots
+ * after that are unlocked (this reservation's own locks only) and the quota is freed.
+ */
+export async function endEarly(db: Db, rec: ReservationRecord, now: Date) {
+  const newEnd = earlyEnd(now);
+  const failed = await act(
+    db,
+    rec,
+    {
+      UpdateExpression: 'SET #e = :ne, #s = :done, version = version + :one REMOVE GSI4PK, GSI4SK',
+      ConditionExpression: '#e = :old',
+      ExpressionAttributeNames: { '#e': 'end' },
+      ExpressionAttributeValues: {
+        ':ne': newEnd.toISOString(),
+        ':old': rec.end,
+        ':done': 'COMPLETED',
+      },
+    },
+    {
+      type: 'ENDED_EARLY',
+      actorId: rec.ownerId,
+      data: { from: rec.end, to: newEnd.toISOString() },
+    },
+    now,
+    [
+      quotaRemove(db, rec.ownerId, rec.id),
+      ...enumerateSlots({ start: newEnd, end: new Date(rec.end) }).map((s): TxItem => ({
+        Delete: {
+          TableName: db.table,
+          Key: keys.lock(rec.roomId, s.toISOString()),
+          ConditionExpression: 'resId = :id',
+          ExpressionAttributeValues: { ':id': rec.id },
+        },
+      })),
+    ],
+  );
+  if (!failed) await notifyFollowers(db, rec, now);
+  return !failed;
+}
+
+/**
+ * Shorten: `end` moves earlier, the reservation stays CONFIRMED, and the slots after the new end
+ * are unlocked (this reservation's own locks only). Never touches a class lock.
+ */
+export async function shrinkReservation(db: Db, rec: ReservationRecord, newEnd: Date, now: Date) {
+  const failed = await act(
+    db,
+    rec,
+    {
+      UpdateExpression: 'SET #e = :ne, version = version + :one',
+      ConditionExpression: '#e = :old',
+      ExpressionAttributeNames: { '#e': 'end' },
+      ExpressionAttributeValues: { ':ne': newEnd.toISOString(), ':old': rec.end },
+    },
+    { type: 'SHORTENED', actorId: rec.ownerId, data: { from: rec.end, to: newEnd.toISOString() } },
+    now,
+    [
+      {
+        Update: {
+          TableName: db.table,
+          Key: keys.quota(rec.ownerId),
+          UpdateExpression: 'SET active.#id = :ne ADD version :one',
+          ConditionExpression: 'attribute_exists(active.#id)',
+          ExpressionAttributeNames: { '#id': rec.id },
+          ExpressionAttributeValues: { ':ne': newEnd.toISOString(), ':one': 1 },
+        },
+      },
+      ...enumerateSlots({ start: newEnd, end: new Date(rec.end) }).map((s): TxItem => ({
+        Delete: {
+          TableName: db.table,
+          Key: keys.lock(rec.roomId, s.toISOString()),
+          ConditionExpression: 'resId = :id',
+          ExpressionAttributeValues: { ':id': rec.id },
+        },
+      })),
+    ],
+  );
+  if (!failed) await notifyFollowers(db, rec, now);
+  return !failed;
+}
+
+/**
+ * Extend: one transaction that moves `end` and takes a LOCK for every added slot (BR-8,
+ * attribute_not_exists). A class lock in the way → CLASS_CONFLICT (BR-1); anything else →
+ * SLOT_TAKEN. False = the reservation changed under us.
+ */
+export async function extendReservation(
+  db: Db,
+  rec: ReservationRecord,
+  newEnd: Date,
+  now: Date,
+): Promise<boolean> {
+  const added = { start: new Date(rec.end), end: newEnd };
+  const slots = enumerateSlots(added);
+  const LOCK0 = 3;
+  const codes = await act(
+    db,
+    rec,
+    {
+      UpdateExpression: 'SET #e = :ne, version = version + :one',
+      ConditionExpression: '#e = :old AND #e > :now',
+      ExpressionAttributeNames: { '#e': 'end' },
+      ExpressionAttributeValues: {
+        ':ne': newEnd.toISOString(),
+        ':old': rec.end,
+        ':now': now.toISOString(),
+      },
+    },
+    { type: 'EXTENDED', actorId: rec.ownerId, data: { from: rec.end, to: newEnd.toISOString() } },
+    now,
+    [
+      {
+        Update: {
+          TableName: db.table,
+          Key: keys.quota(rec.ownerId),
+          UpdateExpression: 'SET active.#id = :ne ADD version :one',
+          ConditionExpression: 'attribute_exists(active.#id)',
+          ExpressionAttributeNames: { '#id': rec.id },
+          ExpressionAttributeValues: { ':ne': newEnd.toISOString(), ':one': 1 },
+        },
+      },
+      ...slots.map((s): TxItem => ({
+        Put: {
+          TableName: db.table,
+          Item: {
+            ...keys.lock(rec.roomId, s.toISOString()),
+            kind: 'reservation',
+            resId: rec.id,
+            roomId: rec.roomId,
+            slot: s.toISOString(),
+            ttl: ttlFrom(newEnd, 7),
+          },
+          ConditionExpression: 'attribute_not_exists(PK)',
+        },
+      })),
+    ],
+  );
+  if (!codes) return true;
+  const failedSlots = slots.filter((_, i) => codes[LOCK0 + i] === 'ConditionalCheckFailed');
+  if (failedSlots.length) {
+    const locks = await batchGet(
+      db,
+      failedSlots.map((s) => keys.lock(rec.roomId, s.toISOString())),
+    );
+    if (locks.some((l) => l.kind === 'class')) {
+      throw await classConflict(db, { ...rec, start: rec.end, end: newEnd.toISOString() });
+    }
+    throw new AppError('SLOT_TAKEN', 'That time is already reserved');
+  }
+  if (codes.includes('TransactionConflict')) {
+    throw new AppError('SLOT_TAKEN', 'That time is contended; try again');
+  }
+  return false;
+}
+
+const COUNTS_FOR_WEEK = new Set(['PENDING_CONFIRMATION', 'CONFIRMED', 'COMPLETED']);
+
+/** Minutes this user holds or has used in bookings that start inside `iv` (weekly cap). */
+export async function bookedMinutes(db: Db, userId: string, iv: { start: Date; end: Date }) {
+  const [from, to] = [iv.start.toISOString(), iv.end.toISOString()];
+  const items = await queryAll(db, {
+    IndexName: 'GSI2',
+    KeyConditionExpression: 'GSI2PK = :p AND GSI2SK BETWEEN :a AND :z',
+    ExpressionAttributeValues: {
+      ':p': keys.gsi2.userPk(userId),
+      ':a': keys.gsi2.resSk(from),
+      ':z': keys.gsi2.resSk(to),
+    },
+  });
+  return items
+    .map(toRecord)
+    .filter((r) => r.start < to && COUNTS_FOR_WEEK.has(r.status))
+    .reduce((n, r) => n + (Date.parse(r.end) - Date.parse(r.start)) / 60_000, 0);
+}
+
+/** When this user's no-shows of the last 30 days happened (no-show strikes). */
+export async function listStrikes(db: Db, userId: string, now: Date): Promise<Date[]> {
+  const from = new Date(now.getTime() - STRIKE_WINDOW_DAYS * 86_400_000).toISOString();
+  const items = await queryAll(db, {
+    KeyConditionExpression: 'PK = :p AND SK BETWEEN :a AND :z',
+    ExpressionAttributeValues: {
+      ':p': keys.userPk(userId),
+      ':a': keys.strikeSk(from),
+      ':z': keys.strikeSk('\uffff'),
+    },
+  });
+  return items.map((i) => new Date(String(i.SK).split('#')[1]!));
 }

@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/EmptyState';
 import { useToast } from '@/components/Toast';
 import { Button } from '@/components/ui/button';
 import { Ticket, ticketPng } from './Ticket';
+import { isNative, shareLink } from '@/lib/native';
 
 export interface InviteTarget {
   reservationId: string;
@@ -77,6 +78,14 @@ export default function InviteSheet({
   const share = async () => {
     if (!url) return;
     const data = { title: `Study session · ${ticket.roomName}`, text: 'Join me on FreeRoom', url };
+    if (isNative()) {
+      try {
+        await shareLink(data.title, url); // native share sheet
+        return;
+      } catch {
+        /* dismissed: fall through to copy */
+      }
+    }
     if (navigator.share && navigator.canShare?.(data)) {
       try {
         await navigator.share(data);

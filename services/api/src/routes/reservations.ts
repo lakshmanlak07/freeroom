@@ -1,19 +1,30 @@
 import {
   DEFAULT_ROLE_LIMITS,
   addDays,
-  campusDayStart,
-  campusDaysOf,
+  bookingPausedUntil,
   can,
+  canCheckIn,
   canConfirm,
+  canEndEarly,
+  canExtend,
+  canRunLate,
+  canShrink,
+  checkWeeklyCap,
   cutoffAt,
+  findClassConflicts,
   initialStatusOnCreate,
+  isLastMinute,
   transitionReservation,
   validateReservationRequest,
   type ClassEvent,
   type Interval,
+  type Result,
 } from '@freeroom/domain';
+import { campusDayStart, campusDaysOf, campusWeekOf, formatCampus } from '../tenantTime';
+import { currentTenant } from '../tenantContext';
 import {
   CreateReservationRequestSchema,
+  ExtendReservationRequestSchema,
   MyReservationsQuerySchema,
   type AlternativeRoom,
   type MyReservationsResponse,
@@ -23,18 +34,27 @@ import { Hono } from 'hono';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Ctx, Env } from '../app';
 import {
+  attendeeIdsOf,
+  bookedMinutes,
   cancelReservation,
+  checkIn,
+  classDetails,
   confirmReservation,
   createReservation,
+  endEarly,
+  extendReservation,
   getIdempotent,
+  runLate,
   getReservation,
   listReservationEvents,
+  listStrikes,
   listUserReservations,
+  shrinkReservation,
   type ReservationRecord,
 } from '../data/reservations';
 import { getCatalog } from '../data/catalog';
 import { getRoomDay } from '../data/schedule';
-import { getUser, getUsers } from '../data/users';
+import { getUser, getUsers, takeRateToken } from '../data/users';
 import { AppError, parse } from '../errors';
 import { metric } from '../metrics';
 import { syncSchedule } from '../sync/syncSchedule';
@@ -45,6 +65,7 @@ import { listAttendees, listJoined } from '../data/invites';
 const STALE_MS = 15 * 60_000; // CLASS_CACHE_MAX_STALENESS
 const FAIL_CLOSED_MS = 6 * 3_600_000; // §8.1: unreachable 25Live + data older than 6h → 503
 const IDEMPOTENCY_KEY = /^[\w-]{8,128}$/;
+const CHANGES_PER_HOUR = 20; // end early + shrink + extend, per user
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -73,7 +94,7 @@ async function freshClasses(
     try {
       await withTimeout(
         syncSchedule(
-          { db: ctx.db, source: ctx.source, now, log },
+          { db: ctx.db, source: await ctx.sourceFor(currentTenant()), now, log },
           {
             roomIds: [roomId],
             from: campusDayStart(days[0]!),
@@ -96,6 +117,12 @@ async function freshClasses(
   return data.flatMap((d) => d.classes) as ClassEvent[];
 }
 
+type WeeklyGuard = (
+  user: Env['Variables']['user'],
+  start: Date,
+  addMinutes: number,
+) => Promise<void>;
+
 export function reservationRoutes(ctx: Ctx) {
   const r = new Hono<Env>();
   const limits = ctx.limits ?? DEFAULT_ROLE_LIMITS;
@@ -112,6 +139,24 @@ export function reservationRoutes(ctx: Ctx) {
       viewerId,
       ctx.now(),
     );
+
+  /** Weekly fairness cap (FEATURE_BACKLOG 31): only for roles that have maxWeeklyMinutes. */
+  const weeklyGuard: WeeklyGuard = async (user, start, addMinutes) => {
+    const cap = limits[user.role].maxWeeklyMinutes;
+    if (cap === undefined) return;
+    // ponytail: read, then write. Requests sent at the same moment all read the same total, so a
+    // burst can exceed the cap; maxActive (checked in the create transaction) still bounds it.
+    // Keep a per-week sum on the quota item and condition on it if the cap must be exact.
+    const booked = await bookedMinutes(ctx.db, user.userId, campusWeekOf(start));
+    const v = checkWeeklyCap(booked, addMinutes, cap);
+    if (!v.ok) {
+      throw new AppError(
+        'QUOTA_EXCEEDED',
+        `Weekly limit reached: ${cap / 60} hours of bookings a week, and you have ${booked / 60}`,
+        v.details,
+      );
+    }
+  };
 
   r.post('/reservations', async (c) => {
     const user = c.get('user');
@@ -130,6 +175,18 @@ export function reservationRoutes(ctx: Ctx) {
     }
 
     const now = ctx.now();
+    if (ctx.features?.checkIn) {
+      // ponytail: read, then create. A burst sent at once gets past the pause (still bounded by
+      // maxActive); fine for a nudge.
+      const until = bookingPausedUntil(await listStrikes(ctx.db, user.userId, now), now);
+      if (until) {
+        throw new AppError(
+          'QUOTA_EXCEEDED',
+          `Three missed check-ins in 30 days: new bookings are paused until ${formatCampus(until, 'EEE MMM d, h:mm a')}`,
+          { pausedUntil: until.toISOString() },
+        );
+      }
+    }
     const iv = { start: new Date(body.start), end: new Date(body.end) };
     const room = (await getCatalog(ctx.db, now.getTime())).rooms.find(
       (x) => x.roomId === body.roomId,
@@ -149,6 +206,7 @@ export function reservationRoutes(ctx: Ctx) {
     const classes = await freshClasses(ctx, room.roomId, iv, now, c.get('log'));
     const full = validateReservationRequest({ ...iv, roomId: room.roomId }, { ...vctx, classes });
     if (!full.ok) throw new AppError(full.code, 'A class is scheduled in this room', full.details);
+    await weeklyGuard(user, iv.start, (iv.end.getTime() - iv.start.getTime()) / 60_000);
 
     const status = initialStatusOnCreate(iv.start, now);
     const rec: ReservationRecord = {
@@ -169,7 +227,9 @@ export function reservationRoutes(ctx: Ctx) {
     const response = reservationDetail(rec, user, user.userId, now);
     const outcome = await createReservation(ctx.db, {
       rec,
-      maxActive: limits[user.role].maxActive,
+      // Last-minute bookings (FEATURE_BACKLOG 32): one over the limit, only when the rule is set.
+      maxActive:
+        limits[user.role].maxActive + (isLastMinute(iv.start, now, ctx.lastMinuteMinutes) ? 1 : 0),
       idempotency: { userId: user.userId, key, requestHash, status: 201, body: response },
       now,
     });
@@ -298,5 +358,113 @@ export function reservationRoutes(ctx: Ctx) {
     return c.json(body);
   });
 
+  if (ctx.features?.checkIn) checkInRoutes(r, ctx, limits, load, detail, weeklyGuard);
   return r;
+}
+
+/**
+ * Check-in, running late, end early, extend (feature flag `features.checkIn`). Each write is one
+ * conditional transaction; extend re-checks classes (BR-1) and takes slot locks (BR-8).
+ */
+function checkInRoutes(
+  r: Hono<Env>,
+  ctx: Ctx,
+  limits: NonNullable<Ctx['limits']>,
+  load: (id: string) => Promise<ReservationRecord>,
+  detail: (rec: ReservationRecord, viewerId: string) => Promise<unknown>,
+  weeklyGuard: WeeklyGuard,
+) {
+  /** End early, shrink and extend each notify every watcher of the room: cap them per user. */
+  const changeLimit = async (userId: string) => {
+    if (!(await takeRateToken(ctx.db, userId, 'reschange', ctx.now(), CHANGES_PER_HOUR, 'hour'))) {
+      throw new AppError('RATE_LIMITED', `At most ${CHANGES_PER_HOUR} booking changes an hour`);
+    }
+  };
+
+  const view = (x: ReservationRecord) => ({
+    status: x.status,
+    start: new Date(x.start),
+    end: new Date(x.end),
+    checkedInAt: x.checkedInAt ?? null,
+  });
+  const guard = (v: Result) => {
+    if (!v.ok) throw new AppError(v.code, v.code, v.details);
+  };
+  const ownerOnly = (rec: ReservationRecord, userId: string) => {
+    if (rec.ownerId !== userId) throw new AppError('FORBIDDEN', 'Only the owner can do this');
+  };
+  const changed = () => new AppError('INVALID_TRANSITION', 'Reservation changed; reload');
+
+  /** The owner, or anyone who joined through an invite, can check the group in. */
+  r.post('/reservations/:id/check-in', async (c) => {
+    const user = c.get('user');
+    const rec = await load(c.req.param('id'));
+    if (
+      rec.ownerId !== user.userId &&
+      !(await attendeeIdsOf(ctx.db, rec.id)).includes(user.userId)
+    ) {
+      throw new AppError('FORBIDDEN', 'Only the owner or an invited attendee can check in');
+    }
+    const now = ctx.now();
+    guard(canCheckIn(view(rec), now));
+    if (!(await checkIn(ctx.db, rec, user.userId, now))) throw changed();
+    return c.json((await detail(await load(rec.id), user.userId)) as object);
+  });
+
+  r.post('/reservations/:id/running-late', async (c) => {
+    const user = c.get('user');
+    const rec = await load(c.req.param('id'));
+    ownerOnly(rec, user.userId);
+    const now = ctx.now();
+    guard(canRunLate(view(rec), now));
+    if (!(await runLate(ctx.db, rec, now))) throw changed();
+    return c.json((await detail(await load(rec.id), user.userId)) as object);
+  });
+
+  r.post('/reservations/:id/end-early', async (c) => {
+    const user = c.get('user');
+    const rec = await load(c.req.param('id'));
+    ownerOnly(rec, user.userId);
+    await changeLimit(user.userId);
+    const now = ctx.now();
+    guard(canEndEarly(view(rec), now));
+    if (!(await endEarly(ctx.db, rec, now))) throw changed();
+    return c.json((await detail(await load(rec.id), user.userId)) as object);
+  });
+
+  r.post('/reservations/:id/shrink', async (c) => {
+    const user = c.get('user');
+    const rec = await load(c.req.param('id'));
+    ownerOnly(rec, user.userId);
+    await changeLimit(user.userId);
+    const body = parse(ExtendReservationRequestSchema, await c.req.json().catch(() => null));
+    const newEnd = new Date(body.end);
+    const now = ctx.now();
+    guard(canShrink(view(rec), newEnd, now));
+    if (!(await shrinkReservation(ctx.db, rec, newEnd, now))) throw changed();
+    return c.json((await detail(await load(rec.id), user.userId)) as object);
+  });
+
+  r.post('/reservations/:id/extend', async (c) => {
+    const user = c.get('user');
+    const rec = await load(c.req.param('id'));
+    ownerOnly(rec, user.userId);
+    await changeLimit(user.userId);
+    const body = parse(ExtendReservationRequestSchema, await c.req.json().catch(() => null));
+    const newEnd = new Date(body.end);
+    const now = ctx.now();
+    guard(canExtend(view(rec), newEnd, now, limits[user.role].maxDurationMinutes));
+    await weeklyGuard(user, new Date(rec.start), (newEnd.getTime() - Date.parse(rec.end)) / 60_000);
+    // BR-1 at write time: fresh classes for the added time, exactly like creating.
+    const added = { start: new Date(rec.end), end: newEnd };
+    const classes = await freshClasses(ctx, rec.roomId, added, now, c.get('log'));
+    const conflicts = findClassConflicts({ ...added, roomId: rec.roomId }, classes);
+    if (conflicts.length) {
+      throw new AppError('CLASS_CONFLICT', 'A class is scheduled in this room', {
+        classes: conflicts.map(classDetails),
+      });
+    }
+    if (!(await extendReservation(ctx.db, rec, newEnd, now))) throw changed();
+    return c.json((await detail(await load(rec.id), user.userId)) as object);
+  });
 }

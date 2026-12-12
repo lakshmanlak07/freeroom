@@ -30,6 +30,8 @@ import { Button, inputClass } from '@/components/ui/button';
 import { campusDay, fmtTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { fmtDistance, fmtWalk, reservePrefill, verdict, type Tone } from './format';
+import { useCanReserve } from '@/lib/tenant';
+import { currentPosition, isNative } from '@/lib/native';
 
 type Origin =
   | { kind: 'locating' }
@@ -70,19 +72,15 @@ export function DirectionsPanel({
   const buildings = useQuery({ queryKey: ['buildings'], queryFn: api.buildings });
 
   const locate = () => {
-    if (!('geolocation' in navigator)) {
+    if (!isNative() && !('geolocation' in navigator)) {
       setOrigin({ kind: 'blocked' });
       return;
     }
     setOrigin({ kind: 'locating' });
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) =>
-        setOrigin({
-          kind: 'geo',
-          from: `${coords.latitude.toFixed(6)},${coords.longitude.toFixed(6)}`,
-        }),
+    // Native app: Capacitor Geolocation (system permission prompt); web: the browser API.
+    currentPosition().then(
+      (p) => setOrigin({ kind: 'geo', from: `${p.lat.toFixed(6)},${p.lng.toFixed(6)}` }),
       () => setOrigin({ kind: 'blocked' }),
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
     );
   };
   useEffect(locate, []);
@@ -107,7 +105,8 @@ export function DirectionsPanel({
 
   const r = route.data;
   const v = r && verdict(r.arrival);
-  const prefill = r && reservePrefill(r);
+  const canReserve = useCanReserve(); // BR-12
+  const prefill = canReserve ? r && reservePrefill(r) : null;
   const err = route.error instanceof ApiError ? route.error : null;
 
   const controls = (

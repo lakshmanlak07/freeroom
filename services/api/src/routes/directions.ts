@@ -3,12 +3,9 @@
  * Privacy: the origin is rounded to ~10 m before routing, used once, never stored, never logged
  * (the request log records the path only; the query string is not logged anywhere).
  */
-import {
-  ACTIVE_RESERVATION_STATUSES,
-  arrivalVerdict,
-  campusDay,
-  type ScheduleBlock,
-} from '@freeroom/domain';
+import { ROOM_HOLDING_STATUSES, arrivalVerdict, type ScheduleBlock } from '@freeroom/domain';
+import { campusDay } from '../tenantTime';
+import { currentTimeZone } from '../tenantContext';
 import { RouteQuerySchema, type LatLng, type RouteResponse } from '@freeroom/shared';
 import { Hono } from 'hono';
 import type { Ctx, Env } from '../app';
@@ -90,7 +87,7 @@ export function directionsRoutes(ctx: Ctx) {
         end: x.end,
       })),
       ...reservations
-        .filter((x) => ACTIVE_RESERVATION_STATUSES.includes(x.status))
+        .filter((x) => ROOM_HOLDING_STATUSES.includes(x.status))
         .map((x) => ({
           kind: 'reservation' as const,
           isMine: x.ownerId === user.userId,
@@ -98,7 +95,7 @@ export function directionsRoutes(ctx: Ctx) {
           end: new Date(x.end),
         })),
     ];
-    const v = arrivalVerdict(arriveAt, blocks);
+    const v = arrivalVerdict(arriveAt, blocks, currentTimeZone());
     const iso = (d: Date) => d.toISOString();
     const arrival: RouteResponse['arrival'] =
       v.kind === 'FREE_FOR'

@@ -403,6 +403,17 @@ Base: `https://api.<domain>/v1`. Auth: `Authorization: Bearer <Cognito ID token>
 
 ---
 
+### FreeRoom Global: tenant routes and errors (added 2026-12-03, see docs/global/PRD-GLOBAL.md)
+| Method | Path | Description |
+|---|---|---|
+| GET | `/tenant` | Public config of the campus at this host (name, status, time zone, locale, map centre). Never returns email domains, connector or ID pattern. |
+| GET | `/discover?domain=` | Email **domain** (never a full address) → `{ tenant, name, shortName, status }`. 404 `TENANT_NOT_FOUND`. |
+| GET | `/campuses` | Campus picker list: names and status only. |
+| POST | `/campus-requests` | Waitlist. Body `{ emailDomain, campusName }`; stores no email or IP. 202. |
+| GET | `/ops/campus-requests` | ADMIN only: most-requested campuses. |
+
+Errors: 404 `TENANT_NOT_FOUND` (no campus at this host/domain) · 403 `TENANT_MISMATCH` (BR-11: the token's campus ≠ the host's campus) · 403 `TENANT_SUSPENDED` · 403 `TENANT_PREVIEW_ONLY` (BR-12: the campus is browse-only until its class data is live).
+
 ## 8. Data sync
 
 ### 8.1 25Live (pull, cached)

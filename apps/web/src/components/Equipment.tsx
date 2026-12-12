@@ -1,10 +1,16 @@
-import type { Equipment } from '@freeroom/shared';
+import type { Equipment, RoomType } from '@freeroom/shared';
 import {
   Accessibility,
+  Armchair,
+  Ear,
+  Leaf,
   Monitor,
   Plug,
   Presentation,
   Projector,
+  Sun,
+  Utensils,
+  VolumeX,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -14,6 +20,18 @@ export const EQUIPMENT: Record<Equipment, { label: string; Icon: LucideIcon }> =
   computers: { label: 'Computers', Icon: Monitor },
   outlets: { label: 'Outlets', Icon: Plug },
   accessible: { label: 'Accessible', Icon: Accessibility },
+  hearingLoop: { label: 'Hearing loop', Icon: Ear },
+  sensoryFriendly: { label: 'Sensory-friendly', Icon: Leaf },
+  quiet: { label: 'Quiet', Icon: VolumeX },
+  naturalLight: { label: 'Daylight', Icon: Sun },
+  movableFurniture: { label: 'Movable furniture', Icon: Armchair },
+  foodAllowed: { label: 'Food allowed', Icon: Utensils },
+};
+
+export const ROOM_TYPES: Record<RoomType, string> = {
+  classroom: 'Classroom',
+  lectureHall: 'Lecture hall',
+  computerLab: 'Computer lab',
 };
 
 export function EquipmentList({ items, labels = false }: { items: Equipment[]; labels?: boolean }) {

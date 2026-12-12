@@ -13,6 +13,12 @@ export interface TwentyFiveLiveCreds {
 /** Activated only when 25Live credentials exist in Secrets Manager (see createScheduleSource). */
 export class RealTwentyFiveLiveSource implements ScheduleSource {
   readonly name = '25live';
+  readonly capabilities = {
+    classes: 'complete',
+    roomMetadata: true,
+    incremental: false,
+    minPollMinutes: 10,
+  } as const;
   private readonly bucket: TokenBucket;
   private rooms?: SourceRoom[];
 
@@ -44,6 +50,15 @@ export class RealTwentyFiveLiveSource implements ScheduleSource {
     });
   }
 
+  async healthCheck() {
+    try {
+      const rooms = await this.listRooms();
+      return rooms.length ? { ok: true } : { ok: false, detail: 'no schedulable rooms returned' };
+    } catch (e) {
+      return { ok: false, detail: (e as Error).message };
+    }
+  }
+
   async listBuildings() {
     return [...CAMPUS_BUILDINGS];
   }
@@ -58,12 +73,12 @@ export class RealTwentyFiveLiveSource implements ScheduleSource {
   async listEvents(roomIds: readonly string[], from: Date, to: Date): Promise<ClassEvent[]> {
     const rooms = this.rooms ?? (await this.listRooms());
     const wanted = rooms.filter((r) => roomIds.includes(r.roomId));
-    const bySpace = new Map(wanted.map((r) => [r.twentyFiveLiveId, r.roomId]));
+    const bySpace = new Map(wanted.map((r) => [Number(r.sourceId), r.roomId]));
     const out: ClassEvent[] = [];
     for (const room of wanted) {
       // TODO(25live): confirm param names (space_id, start_dt, end_dt) and date format.
       const json = await this.get(PATHS.reservations, {
-        space_id: String(room.twentyFiveLiveId),
+        space_id: room.sourceId,
         start_dt: from.toISOString(),
         end_dt: to.toISOString(),
       });

@@ -1,5 +1,12 @@
 /** Realistic UMass-like demo data for MSW (mirrors the API's seeded MockSource closely). */
-import { addDays, campusDay, campusLocalToUtc, cutoffAt, overlaps } from '@freeroom/domain';
+import {
+  addDays,
+  campusDay,
+  campusLocalToUtc,
+  cutoffAt,
+  overlaps,
+  roomTypeOf,
+} from '@freeroom/domain';
 import type {
   ClassItem,
   Equipment,
@@ -32,7 +39,19 @@ const pick = <T>(seed: string, xs: readonly T[]) => xs[hash(seed) % xs.length]!;
 
 const NUMS = ['0101', '0111', '0121', '0201', '0211', '0221', '0301', '0311'];
 const CAPS = [8, 12, 16, 24, 30, 40, 60, 80, 120, 150, 200, 300];
-const EQUIP: Equipment[] = ['projector', 'whiteboard', 'computers', 'outlets', 'accessible'];
+const EQUIP: Equipment[] = [
+  'projector',
+  'whiteboard',
+  'computers',
+  'outlets',
+  'accessible',
+  'hearingLoop',
+  'sensoryFriendly',
+  'quiet',
+  'naturalLight',
+  'movableFurniture',
+  'foodAllowed',
+];
 
 export const ROOMS: Room[] = BUILDINGS.flatMap((b) =>
   NUMS.map((n) => ({
@@ -45,7 +64,7 @@ export const ROOMS: Room[] = BUILDINGS.flatMap((b) =>
     lat: b.lat,
     lng: b.lng,
   })),
-);
+).map((r) => ({ ...r, type: roomTypeOf(r) }));
 
 const COURSES = [
   ['COMPSCI 220', 'Programming Methodology', 'Computer Science'],
@@ -106,6 +125,8 @@ export interface MockReservation {
   createdAt: string;
   cutoffAt: string;
   confirmedAt: string | null;
+  checkedInAt?: string | null;
+  runningLate?: boolean;
 }
 
 export const USERS: Record<string, MeResponse> = {

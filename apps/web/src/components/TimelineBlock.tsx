@@ -114,7 +114,8 @@ export const TimelineBlock = forwardRef<HTMLButtonElement, Props>(function Timel
               </span>
             ) : (
               <span className="min-w-0 truncate">
-                {shortLabel}
+                {shortLabel}{' '}
+                {/* space: text reads "Early Bird 7:30 PM", not "Early Bird7:30 PM" (matches the label) */}
                 <span className="block truncate font-normal opacity-90 tabular">
                   {fmtRange(item.start, item.end)}
                 </span>

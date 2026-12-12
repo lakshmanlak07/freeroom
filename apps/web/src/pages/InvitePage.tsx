@@ -29,6 +29,7 @@ import { staticMapUrl } from '@/lib/mapStyle';
 import { useTheme } from '@/lib/theme';
 import { fmtDay, fmtRange, useNow } from '@/lib/time';
 import { cn } from '@/lib/utils';
+import { campusDay } from '../lib/time';
 
 function countdown(start: Date, end: Date, now: Date) {
   if (now >= end) return 'This session has ended';
@@ -91,7 +92,7 @@ export default function InvitePage() {
     const ended = now >= end;
     const released = p.status === 'RELEASED' || p.status === 'CANCELLED';
     const full = p.attendeeCount + 1 >= p.capacity;
-    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(start);
+    const day = campusDay(start);
     const img = staticMapUrl(config, p.entrance, {
       width: 600,
       height: 260,

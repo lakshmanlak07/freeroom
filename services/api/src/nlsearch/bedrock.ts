@@ -5,7 +5,8 @@
  * building list — never anything about the user (no ids, names, contact, history).
  */
 import { ConverseCommand, type BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
-import { campusLocalToUtc } from '@freeroom/domain';
+import { currentTimeZone } from '../tenantContext';
+import { campusLocalToUtc } from '../tenantTime';
 import { EquipmentSchema, RoomSearchQuerySchema, type RoomSearchQuery } from '@freeroom/shared';
 import { z } from 'zod';
 import type { ParseCtx } from './parser';
@@ -59,7 +60,7 @@ function toolSpec(ctx: ParseCtx) {
 
 function systemPrompt(ctx: ParseCtx) {
   const local = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York',
+    timeZone: currentTimeZone(),
     weekday: 'long',
     year: 'numeric',
     month: '2-digit',
@@ -70,7 +71,7 @@ function systemPrompt(ctx: ParseCtx) {
   }).format(ctx.now);
   return [
     'You turn a request for an empty campus classroom into search filters by calling set_filters.',
-    `Current campus date and time (America/New_York): ${local}.`,
+    `Current campus date and time (${currentTimeZone()}): ${local}.`,
     `Buildings (id: name): ${ctx.buildings.map((b) => `${b.buildingId}: ${b.name}`).join('; ')}.`,
     'Rules: capacity = number of people. "at 3pm" means free from 3:00 for one hour. "until 5" means',
     'from now until 5:00 today. Times without am/pm between 1 and 6 are PM. "library" is the library',

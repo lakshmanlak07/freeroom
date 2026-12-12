@@ -1,30 +1,33 @@
+import { ROOM_HOLDING_STATUSES, addDays, overlaps, roomTypeOf } from '@freeroom/domain';
+import { campusDay, campusDayStart, campusDaysOf } from '../tenantTime';
 import {
-  ACTIVE_RESERVATION_STATUSES,
-  addDays,
-  campusDay,
-  campusDayStart,
-  campusDaysOf,
-  overlaps,
-} from '@freeroom/domain';
-import {
+  CreateRoomReportRequestSchema,
   NaturalSearchRequestSchema,
   RoomSearchQuerySchema,
   ScheduleQuerySchema,
   type BuildingsResponse,
   type NaturalSearchResponse,
   type RoomSearchQuery,
+  type RoomFollowResponse,
+  type RoomReportKind,
+  type RoomReportsResponse,
   type RoomSearchResponse,
   type ScheduleResponse,
 } from '@freeroom/shared';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { isFreeDuring, loadBusy, statusAt } from '../availability';
 import type { Ctx, Env } from '../app';
 
 const NL_PER_MINUTE = 10;
 import { getCatalog } from '../data/catalog';
+import { getFollow, setFollow } from '../data/notifications';
 import { asInterval, listRoomReservations } from '../data/reservations';
 import { getRoomDay } from '../data/schedule';
-import { getUsers, takeNlSearchToken } from '../data/users';
+import { PutCommand } from '@aws-sdk/lib-dynamodb';
+import { randomUUID } from 'node:crypto';
+import { queryAll, ttlFrom } from '../data/db';
+import { keys } from '../data/keys';
+import { getUsers, takeNlSearchToken, takeOnce, takeRateToken } from '../data/users';
 import { metric } from '../metrics';
 import { understand } from '../nlsearch';
 import { AppError, parse } from '../errors';
@@ -46,6 +49,7 @@ async function searchRooms(ctx: Ctx, q: RoomSearchQuery) {
     (x) =>
       (!q.building || x.buildingId === q.building) &&
       (!q.minCapacity || x.capacity >= q.minCapacity) &&
+      (!q.type || roomTypeOf(x) === q.type) &&
       (q.equipment ?? []).every((e) => x.equipment.includes(e)),
   );
   const days = campusDaysOf({ start: t, end: until ?? new Date(t.getTime() + 1) });
@@ -64,6 +68,10 @@ async function searchRooms(ctx: Ctx, q: RoomSearchQuery) {
   if (until) results = results.filter((x) => isFreeDuring(x.b, { start: t, end: until }));
 
   const freeMs = (x: (typeof results)[number]) => (x.freeUntil ? Date.parse(x.freeUntil) : 0);
+  if (q.minFreeMinutes) {
+    const need = q.minFreeMinutes * 60_000;
+    results = results.filter((x) => x.status === 'FREE' && freeMs(x) - t.getTime() >= need);
+  }
   const sorters = {
     soonestFree: (a: (typeof results)[number], b: (typeof results)[number]) =>
       Number(a.status !== 'FREE') - Number(b.status !== 'FREE') ||
@@ -147,6 +155,110 @@ export function roomRoutes(ctx: Ctx) {
     return c.json(publicRoom(room));
   });
 
+  if (ctx.features?.reports) {
+    /** How long a report counts: "someone is in here" goes stale fast, a broken projector doesn't. */
+    const WINDOW_MS: Record<RoomReportKind, number> = {
+      OCCUPIED: 3_600_000,
+      LOCKED: 3_600_000,
+      BROKEN: 7 * 86_400_000,
+      DIRTY: 86_400_000,
+    };
+    const REPORTS_PER_HOUR = 6;
+    const knownRoom = async (roomId: string) => {
+      const rooms = (await getCatalog(ctx.db, ctx.now().getTime())).rooms;
+      if (!rooms.some((x) => x.roomId === roomId))
+        throw new AppError('NOT_FOUND', 'Room not found');
+    };
+
+    /**
+     * Anonymous by design: the stored report holds the kind and the time, nothing about who sent
+     * it. A per-user marker stops one person from being counted twice: it lasts exactly as long
+     * as the report counts (rolling window), then expires.
+     */
+    r.post('/rooms/:roomId/reports', async (c) => {
+      const user = c.get('user');
+      const roomId = c.req.param('roomId');
+      const { kind } = parse(CreateRoomReportRequestSchema, await c.req.json().catch(() => null));
+      await knownRoom(roomId);
+      const now = ctx.now();
+      if (
+        !(await takeRateToken(ctx.db, user.userId, 'report', now, REPORTS_PER_HOUR, 'hour')) ||
+        !(await takeOnce(ctx.db, user.userId, `report#${roomId}#${kind}`, now, WINDOW_MS[kind]))
+      ) {
+        throw new AppError('RATE_LIMITED', 'You already reported this. Thanks!');
+      }
+      await ctx.db.doc.send(
+        new PutCommand({
+          TableName: ctx.db.table,
+          Item: {
+            ...keys.roomReport(roomId, now.toISOString(), randomUUID()),
+            kind,
+            at: now.toISOString(),
+            ttl: ttlFrom(now, 7),
+          },
+        }),
+      );
+      return c.json({ ok: true }, 201);
+    });
+
+    r.get('/rooms/:roomId/reports', async (c) => {
+      const roomId = c.req.param('roomId');
+      await knownRoom(roomId);
+      const now = ctx.now();
+      const items = await queryAll(ctx.db, {
+        KeyConditionExpression: 'PK = :p AND SK >= :from',
+        ExpressionAttributeValues: {
+          ':p': keys.roomReportsPk(roomId),
+          ':from': new Date(now.getTime() - 7 * 86_400_000).toISOString(),
+        },
+      });
+      const byKind = new Map<RoomReportKind, { count: number; lastAt: string }>();
+      for (const i of items) {
+        const kind = i.kind as RoomReportKind;
+        const at = i.at as string;
+        if (!(kind in WINDOW_MS) || now.getTime() - Date.parse(at) > WINDOW_MS[kind]) continue;
+        const cur = byKind.get(kind);
+        byKind.set(kind, {
+          count: (cur?.count ?? 0) + 1,
+          lastAt: cur && cur.lastAt > at ? cur.lastAt : at,
+        });
+      }
+      const body: RoomReportsResponse = {
+        reports: [...byKind].map(([kind, v]) => ({ kind, ...v })),
+      };
+      return c.json(body);
+    });
+  }
+
+  if (ctx.features?.alerts) {
+    /** Room alerts: watch a room for 24 hours and get a notification when a booking frees time. */
+    const FOLLOWS_PER_HOUR = 30;
+    const follow = (change: boolean | null) => async (c: Context<Env>) => {
+      const user = c.get('user') as Env['Variables']['user'] | undefined;
+      if (!user) throw new AppError('UNAUTHORIZED', 'Sign in required');
+      const roomId = c.req.param('roomId') ?? '';
+      const now = ctx.now();
+      if (!(await getCatalog(ctx.db, now.getTime())).rooms.some((x) => x.roomId === roomId)) {
+        throw new AppError('NOT_FOUND', 'Room not found');
+      }
+      if (
+        change !== null &&
+        !(await takeRateToken(ctx.db, user.userId, 'follow', now, FOLLOWS_PER_HOUR, 'hour'))
+      ) {
+        throw new AppError('RATE_LIMITED', 'Too many changes. Try again later');
+      }
+      const until =
+        change === null
+          ? await getFollow(ctx.db, user.userId, roomId, now)
+          : await setFollow(ctx.db, user.userId, roomId, now, change);
+      const body: RoomFollowResponse = { following: until !== null, until };
+      return c.json(body);
+    };
+    r.get('/rooms/:roomId/follow', follow(null));
+    r.post('/rooms/:roomId/follow', follow(true));
+    r.delete('/rooms/:roomId/follow', follow(false));
+  }
+
   r.get('/rooms/:roomId/schedule', async (c) => {
     const q = parse(ScheduleQuerySchema, c.req.query());
     const iv = { start: new Date(q.from), end: new Date(q.to) };
@@ -170,7 +282,7 @@ export function roomRoutes(ctx: Ctx) {
       listRoomReservations(ctx.db, room.roomId, [addDays(days[0]!, -1), ...days]),
     ]);
     const active = reservations.filter(
-      (x) => ACTIVE_RESERVATION_STATUSES.includes(x.status) && overlaps(asInterval(x), iv),
+      (x) => ROOM_HOLDING_STATUSES.includes(x.status) && overlaps(asInterval(x), iv),
     );
     const owners = await getUsers(
       ctx.db,
@@ -183,9 +295,16 @@ export function roomRoutes(ctx: Ctx) {
         ...dayData.flatMap((d) =>
           d.classes.filter((x) => overlaps(x, iv)).map((x) => classItem(x, room)),
         ),
-        ...active.map((x) =>
-          reservationItem(x, owners.get(x.ownerId) ?? UNKNOWN_OWNER, viewer, now),
-        ),
+        ...active.map((x) => ({
+          ...reservationItem(x, owners.get(x.ownerId) ?? UNKNOWN_OWNER, viewer, now),
+          // People here now (backlog 37): the checked-in group's size. A number, no names.
+          ...(ctx.features?.checkIn &&
+          x.checkedInAt &&
+          new Date(x.start) <= now &&
+          now < new Date(x.end)
+            ? { peopleHere: x.partySize }
+            : {}),
+        })),
       ].sort((a, b) => a.start.localeCompare(b.start)),
       staleness: { lastSyncedAt: synced.includes(null) ? null : (synced as string[]).sort()[0]! },
     };
