@@ -22,3 +22,4 @@ minimumReleaseAgeExclude:
 overrides:
   cross-spawn: ^7.1.2 # critical advisory, pulled in by eslint tooling
   '@capacitor/cli>tar': ^8.0.2 # node-tar advisories; the Capacitor CLI's template extraction
+  minimatch@>=11.0.6 <11.0.10: ^11.0.10 # low advisory; lighthouse (e2e only) and lint tooling

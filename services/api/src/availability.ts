@@ -1,6 +1,6 @@
 /** Room busy-ness for search/status chips (F1). */
 import {
-  ACTIVE_RESERVATION_STATUSES,
+  ROOM_HOLDING_STATUSES,
   addDays,
   isClaimable,
   overlaps,
@@ -30,7 +30,7 @@ async function loadRoom(db: Db, roomId: string, days: readonly string[]): Promis
   ]);
   return {
     classes: dayData.flatMap((d) => d.classes),
-    reservations: reservations.filter((r) => ACTIVE_RESERVATION_STATUSES.includes(r.status)),
+    reservations: reservations.filter((r) => ROOM_HOLDING_STATUSES.includes(r.status)),
   };
 }
 

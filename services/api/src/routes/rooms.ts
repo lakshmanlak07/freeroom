@@ -1,4 +1,4 @@
-import { ACTIVE_RESERVATION_STATUSES, addDays, overlaps, roomTypeOf } from '@freeroom/domain';
+import { ROOM_HOLDING_STATUSES, addDays, overlaps, roomTypeOf } from '@freeroom/domain';
 import { campusDay, campusDayStart, campusDaysOf } from '../tenantTime';
 import {
   CreateRoomReportRequestSchema,
@@ -282,7 +282,7 @@ export function roomRoutes(ctx: Ctx) {
       listRoomReservations(ctx.db, room.roomId, [addDays(days[0]!, -1), ...days]),
     ]);
     const active = reservations.filter(
-      (x) => ACTIVE_RESERVATION_STATUSES.includes(x.status) && overlaps(asInterval(x), iv),
+      (x) => ROOM_HOLDING_STATUSES.includes(x.status) && overlaps(asInterval(x), iv),
     );
     const owners = await getUsers(
       ctx.db,

@@ -134,6 +134,13 @@ describe('end early', () => {
     expect((await post(next, r.body.id, 'end-early')).status).toBe(403);
     const done = await post(owner, r.body.id, 'end-early');
     expect(done.body).toMatchObject({ status: 'COMPLETED', end: at('13:30') });
+    // Until 13:30 the room still shows busy, matching the locks it keeps.
+    const sched = await t.req(
+      next,
+      'GET',
+      `/rooms/${roomId}/schedule?from=${at('13:00')}&to=${at('14:00')}`,
+    );
+    expect(sched.body.items.map((x: { id?: string }) => x.id)).toContain(r.body.id);
     expect(await lockOwners(roomId, ['13:00', '13:15', '13:30', '13:45'])).toEqual([
       r.body.id,
       r.body.id,

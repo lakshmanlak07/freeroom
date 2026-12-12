@@ -54,7 +54,7 @@ import {
 } from '../data/reservations';
 import { getCatalog } from '../data/catalog';
 import { getRoomDay } from '../data/schedule';
-import { getUser, getUsers } from '../data/users';
+import { getUser, getUsers, takeRateToken } from '../data/users';
 import { AppError, parse } from '../errors';
 import { metric } from '../metrics';
 import { syncSchedule } from '../sync/syncSchedule';
@@ -65,6 +65,7 @@ import { listAttendees, listJoined } from '../data/invites';
 const STALE_MS = 15 * 60_000; // CLASS_CACHE_MAX_STALENESS
 const FAIL_CLOSED_MS = 6 * 3_600_000; // §8.1: unreachable 25Live + data older than 6h → 503
 const IDEMPOTENCY_KEY = /^[\w-]{8,128}$/;
+const CHANGES_PER_HOUR = 20; // end early + shrink + extend, per user
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -143,8 +144,9 @@ export function reservationRoutes(ctx: Ctx) {
   const weeklyGuard: WeeklyGuard = async (user, start, addMinutes) => {
     const cap = limits[user.role].maxWeeklyMinutes;
     if (cap === undefined) return;
-    // ponytail: read, then write. Two requests at once can overshoot by one booking; keep the
-    // weekly sum on the quota item if that ever matters.
+    // ponytail: read, then write. Requests sent at the same moment all read the same total, so a
+    // burst can exceed the cap; maxActive (checked in the create transaction) still bounds it.
+    // Keep a per-week sum on the quota item and condition on it if the cap must be exact.
     const booked = await bookedMinutes(ctx.db, user.userId, campusWeekOf(start));
     const v = checkWeeklyCap(booked, addMinutes, cap);
     if (!v.ok) {
@@ -174,7 +176,8 @@ export function reservationRoutes(ctx: Ctx) {
 
     const now = ctx.now();
     if (ctx.features?.checkIn) {
-      // ponytail: read, then create. A race lets one extra booking through; fine for a nudge.
+      // ponytail: read, then create. A burst sent at once gets past the pause (still bounded by
+      // maxActive); fine for a nudge.
       const until = bookingPausedUntil(await listStrikes(ctx.db, user.userId, now), now);
       if (until) {
         throw new AppError(
@@ -371,6 +374,13 @@ function checkInRoutes(
   detail: (rec: ReservationRecord, viewerId: string) => Promise<unknown>,
   weeklyGuard: WeeklyGuard,
 ) {
+  /** End early, shrink and extend each notify every watcher of the room: cap them per user. */
+  const changeLimit = async (userId: string) => {
+    if (!(await takeRateToken(ctx.db, userId, 'reschange', ctx.now(), CHANGES_PER_HOUR, 'hour'))) {
+      throw new AppError('RATE_LIMITED', `At most ${CHANGES_PER_HOUR} booking changes an hour`);
+    }
+  };
+
   const view = (x: ReservationRecord) => ({
     status: x.status,
     start: new Date(x.start),
@@ -415,6 +425,7 @@ function checkInRoutes(
     const user = c.get('user');
     const rec = await load(c.req.param('id'));
     ownerOnly(rec, user.userId);
+    await changeLimit(user.userId);
     const now = ctx.now();
     guard(canEndEarly(view(rec), now));
     if (!(await endEarly(ctx.db, rec, now))) throw changed();
@@ -425,6 +436,7 @@ function checkInRoutes(
     const user = c.get('user');
     const rec = await load(c.req.param('id'));
     ownerOnly(rec, user.userId);
+    await changeLimit(user.userId);
     const body = parse(ExtendReservationRequestSchema, await c.req.json().catch(() => null));
     const newEnd = new Date(body.end);
     const now = ctx.now();
@@ -437,6 +449,7 @@ function checkInRoutes(
     const user = c.get('user');
     const rec = await load(c.req.param('id'));
     ownerOnly(rec, user.userId);
+    await changeLimit(user.userId);
     const body = parse(ExtendReservationRequestSchema, await c.req.json().catch(() => null));
     const newEnd = new Date(body.end);
     const now = ctx.now();

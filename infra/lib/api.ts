@@ -97,8 +97,8 @@ export class Api extends Construct {
       this.apiFn,
       data.table,
       [...READ, ...WRITE, ...(props.demo ? ['Scan'] : [])],
-      // INVITE#<sha256> items exist only with group invites on.
-      [...API_KEYS, ...(props.features?.invites ? ['INVITE#*'] : [])],
+      // INVITE#<sha256> and CALFEED#<sha256> items exist only with group invites on.
+      [...API_KEYS, ...(props.features?.invites ? ['INVITE#*', 'CALFEED#*'] : [])],
     );
     // Partitions that belong to no tenant: the directory is read-only here, the campus waitlist
     // only counts requests and lists them for admins.

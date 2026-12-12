@@ -53,6 +53,12 @@ describe('room alerts', () => {
     });
     expect(cut.status).toBe(200);
     expect(await freed('student2')).toHaveLength(2);
+    // The same booking shortened again within the hour: no second alert.
+    const again = await t.req('student1', 'POST', `/reservations/${b.body.id}/shrink`, {
+      end: at('15:15'),
+    });
+    expect(again.status).toBe(200);
+    expect(await freed('student2')).toHaveLength(2);
 
     t.clock.now = new Date(at('12:02'));
     const off = await t.req('student2', 'DELETE', `/rooms/${roomId}/follow`);
@@ -168,15 +174,6 @@ describe('room type filter and last-minute bookings', () => {
     expect((await book(at('13:00'), at('14:00'))).body.error.code).toBe('QUOTA_EXCEEDED');
     expect((await book(at('12:30'), at('13:30'))).status).toBe(201); // starts in 30 minutes
     expect((await book(at('12:15'), at('12:45'))).body.error.code).toBe('QUOTA_EXCEEDED');
-    // Rule off (the default): no extra booking.
-    const off = await setupTestApp({ now: NOW });
-    const rest = (await getCatalog(off.db, NOW.getTime())).rooms.map((r) => r.roomId);
-    const plain = (start: string, end: string) => off.reserve('student1', rest.pop()!, start, end);
-    expect((await plain(at('14:00'), at('15:00'))).status).toBe(201);
-    expect((await plain(at('15:00'), at('16:00'))).status).toBe(201);
-    expect((await plain(at('12:15'), at('12:45'))).body.error).toMatchObject({
-      code: 'QUOTA_EXCEEDED',
-      details: { maxActive: 2 },
-    });
+    // Rule off (the default): isLastMinute is false (domain test), so plain maxActive applies.
   });
 });

@@ -489,6 +489,8 @@ describe('Feature flags (directions, invites)', () => {
 
   it('dev: invite items are a scoped leading key; the public invite preview needs no JWT', () => {
     expect(JSON.stringify(policies(dev))).toContain('INVITE#*');
+    expect(JSON.stringify(policies(dev))).toContain('CALFEED#*'); // calendar subscription feed
+    expect(routeKeys(dev)).toContainEqual(['GET /calendar-feeds/{token}/feed.ics', 'NONE']);
     const keysDev = routeKeys(dev);
     expect(keysDev).toContainEqual(['GET /invites/{token}', 'NONE']);
     expect(keysDev).toContainEqual(['GET /invites/{token}/calendar.ics', 'NONE']);
@@ -497,6 +499,7 @@ describe('Feature flags (directions, invites)', () => {
   it('prod: flags off → no routing permission, no INVITE# access, no public invite routes', () => {
     expect(geo(prod)).toHaveLength(0);
     expect(JSON.stringify(policies(prod))).not.toContain('INVITE#');
+    expect(JSON.stringify(policies(prod))).not.toContain('CALFEED#');
     expect(routeKeys(prod).some(([k]) => k!.includes('/invites/'))).toBe(false);
   });
 

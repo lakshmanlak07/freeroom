@@ -204,7 +204,8 @@ export async function notifyFollowers(
       if (f.userId === rec.ownerId || (f.until as string) <= nowIso) continue;
       await putNotification(db, {
         userId: f.userId as string,
-        notifId: `${nowIso}#freed-${rec.id}`,
+        // Per booking and hour: repeated shrinks of one booking alert each watcher once.
+        notifId: `${nowIso.slice(0, 13)}:00:00.000Z#freed-${rec.id}`,
         type: 'room.freed',
         reservationId: null,
         roomId: rec.roomId,

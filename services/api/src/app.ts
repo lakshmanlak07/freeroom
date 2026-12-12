@@ -175,8 +175,8 @@ export function createApp(deps: AppDeps) {
     await withCorrelationId(id, next);
     c.get('log').info('http', {
       method: c.req.method,
-      // An invite token in the URL is a bearer capability: never log it.
-      path: c.req.path.replace(/^\/invites\/[^/]+/, '/invites/:token'),
+      // Invite and calendar-feed tokens in the URL are bearer capabilities: never log them.
+      path: c.req.path.replace(/^\/(invites|calendar-feeds)\/[^/]+/, '/$1/:token'),
       status: c.res.status,
       ms: Date.now() - t0,
     });

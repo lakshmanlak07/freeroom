@@ -210,7 +210,8 @@ export function inviteRoutes(ctx: Ctx) {
     location: `${place.roomName}, ${place.buildingName}, UMass Amherst`,
     description: `Join on FreeRoom: ${link}\nGet directions: ${link}${link.includes('?') ? '&' : '?'}directions=1\nFreeRoom bookings are informal and student-run.`,
     url: link,
-    cancelled: !ACTIVE.includes(rec.status),
+    // Ended early (COMPLETED) still happened: keep it in calendars, just shorter.
+    cancelled: !ACTIVE.includes(rec.status) && rec.status !== 'COMPLETED',
   });
 
   function ics(
@@ -265,7 +266,8 @@ export function inviteRoutes(ctx: Ctx) {
   /** Bearer link for calendar apps: upcoming bookings I own or joined. Rooms and times only. */
   r.get('/calendar-feeds/:token/feed.ics', async (c) => {
     const userId = await resolveCalendarFeed(ctx.db, c.req.param('token'));
-    if (!userId) throw gone();
+    // A suspended account's feed stops like a revoked one (same answer, nothing to probe).
+    if (!userId || (await getUser(ctx.db, userId))?.status === 'SUSPENDED') throw gone();
     const now = ctx.now();
     const recs = [
       ...(await listUserReservations(ctx.db, userId, 'upcoming', now)),

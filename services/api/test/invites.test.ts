@@ -267,4 +267,19 @@ describe('calendar subscription feed', () => {
     expect((await feed(next)).status).toBe(404);
     expect((await feed('not-a-real-token-000000')).status).toBe(404);
   });
+
+  it('two rotations at once leave exactly one live link, and revoke kills it', async () => {
+    const [a, b] = await Promise.all([
+      t.req('student2', 'POST', '/calendar-feed'),
+      t.req('student2', 'POST', '/calendar-feed'),
+    ]);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    const live = [];
+    for (const tok of [a.body.token, b.body.token] as string[]) {
+      if ((await feed(tok)).status === 200) live.push(tok);
+    }
+    expect(live).toHaveLength(1);
+    expect((await t.req('student2', 'DELETE', '/calendar-feed')).status).toBe(200);
+    expect((await feed(live[0]!)).status).toBe(404);
+  });
 });

@@ -3,7 +3,7 @@
  * Privacy: the origin is rounded to ~10 m before routing, used once, never stored, never logged
  * (the request log records the path only; the query string is not logged anywhere).
  */
-import { ACTIVE_RESERVATION_STATUSES, arrivalVerdict, type ScheduleBlock } from '@freeroom/domain';
+import { ROOM_HOLDING_STATUSES, arrivalVerdict, type ScheduleBlock } from '@freeroom/domain';
 import { campusDay } from '../tenantTime';
 import { currentTimeZone } from '../tenantContext';
 import { RouteQuerySchema, type LatLng, type RouteResponse } from '@freeroom/shared';
@@ -87,7 +87,7 @@ export function directionsRoutes(ctx: Ctx) {
         end: x.end,
       })),
       ...reservations
-        .filter((x) => ACTIVE_RESERVATION_STATUSES.includes(x.status))
+        .filter((x) => ROOM_HOLDING_STATUSES.includes(x.status))
         .map((x) => ({
           kind: 'reservation' as const,
           isMine: x.ownerId === user.userId,
