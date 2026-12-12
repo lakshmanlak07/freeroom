@@ -43,6 +43,16 @@ three things:
    go to the `freeroom/<stage>/test-users` secret.
 3. Seeds the demo data (dev only, first run only).
 
+**First deploy of the multi-campus code onto a v1 table** (once per stage; dev done 2026-12-12):
+copy the v1 items into tenant `umass` keys. Dry run first; `--apply` copies with conditional
+writes and keeps the v1 items, and exits non-zero unless every item is accounted for.
+
+```sh
+cd services/api
+TABLE_NAME=$(jq -r '."FreeRoom-<stage>".TableName' ../../infra/cdk-outputs.<stage>.json) AWS_REGION=us-east-2 \
+  npx tsx scripts/migrate-tenant.ts --tenant umass [--apply]
+```
+
 **Confirm the two SNS emails** ("AWS Notification – Subscription Confirmation"), or alarms won't
 reach you.
 
