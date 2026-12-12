@@ -380,7 +380,12 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
           </span>
         )}
         {checkInOn && canCheckIn(live, now).ok && (
-          <Button size="sm" onClick={() => checkIn.mutate()} disabled={checkIn.isPending}>
+          <Button
+            size="sm"
+            aria-label={`Check in to ${roomName(r.roomId)}`}
+            onClick={() => checkIn.mutate()}
+            disabled={checkIn.isPending}
+          >
             <DoorOpen className="size-4" aria-hidden /> Check in
           </Button>
         )}
@@ -388,6 +393,7 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
           <Button
             size="sm"
             variant="outline"
+            aria-label={`Running late to ${roomName(r.roomId)}`}
             onClick={() => late.mutate()}
             disabled={late.isPending}
           >
@@ -398,7 +404,7 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
           <Button
             size="sm"
             variant="outline"
-            aria-label="Extend by 30 minutes"
+            aria-label={`Extend ${roomName(r.roomId)} by 30 minutes`}
             onClick={() => extend.mutate()}
             disabled={extend.isPending}
           >
@@ -409,7 +415,7 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
           <Button
             size="sm"
             variant="outline"
-            aria-label="Shorten by 30 minutes"
+            aria-label={`Shorten ${roomName(r.roomId)} by 30 minutes`}
             onClick={() => shrink.mutate()}
             disabled={shrink.isPending}
           >
@@ -420,6 +426,7 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
           <Button
             size="sm"
             variant="outline"
+            aria-label={`End ${roomName(r.roomId)} now`}
             onClick={() => endNow.mutate()}
             disabled={endNow.isPending}
           >

@@ -31,6 +31,7 @@ let original: Item[];
 let v1: Db;
 let resId: string;
 
+// Several full campus syncs: slower than the default hook limit when files run in parallel.
 beforeAll(async () => {
   const t = await setupTestApp({ now: NOW });
   const r = await t.reserve(
@@ -47,7 +48,7 @@ beforeAll(async () => {
   for (const i of original) {
     await v1.doc.send(new PutCommand({ TableName: v1.table, Item: strip(i) }));
   }
-});
+}, 300_000);
 
 describe('UMass migration to T#umass# keys', () => {
   it('the v1 copy really is unprefixed', async () => {

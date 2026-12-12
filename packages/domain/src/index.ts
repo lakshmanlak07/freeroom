@@ -10,3 +10,4 @@ export * from './alternatives';
 export * from './privacy';
 export * from './arrival';
 export * from './tenant';
+export * from './timetable';

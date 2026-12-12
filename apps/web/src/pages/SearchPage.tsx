@@ -1,6 +1,14 @@
+import { nextClassToday } from '@freeroom/domain';
 import type { Equipment, RoomSearchQuery } from '@freeroom/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { RotateCcw, SearchX, SlidersHorizontal, Star, TriangleAlert } from 'lucide-react';
+import {
+  CalendarClock,
+  RotateCcw,
+  SearchX,
+  SlidersHorizontal,
+  Star,
+  TriangleAlert,
+} from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '@/auth/AuthProvider';
@@ -11,7 +19,17 @@ import { RoomCard } from '@/components/RoomCard';
 import { PeopleInput } from '@/components/PeopleInput';
 import { SearchChips, filtersToParams } from '@/components/SearchChips';
 import { Button, inputClass } from '@/components/ui/button';
-import { addDays, campusDay, campusLocalToUtc, isDay, isHm } from '@/lib/time';
+import {
+  addDays,
+  campusDay,
+  campusLocalToUtc,
+  campusTimeZone,
+  fmtTime,
+  formatCampus,
+  isDay,
+  isHm,
+  useNow,
+} from '@/lib/time';
 import { cn } from '@/lib/utils';
 
 const SORTS: { value: NonNullable<RoomSearchQuery['sort']>; label: string }[] = [
@@ -237,6 +255,7 @@ export function SearchPage() {
               ))}
             </select>
           </label>
+          <NextClassFilter onPick={set} />
           <div className="flex items-end">
             <button
               type="button"
@@ -334,7 +353,7 @@ export function SearchPage() {
             {rooms.isLoading
               ? 'Loading rooms…'
               : `${results.length} room${results.length === 1 ? '' : 's'}`}
-            {rooms.isFetching && !rooms.isLoading && ' · refreshing'}
+            {rooms.isFetching && !rooms.isLoading && <span aria-hidden> · refreshing</span>}
           </p>
           {/* One tap: the first free room in the current order (nearest or longest free). */}
           <Button
@@ -421,6 +440,76 @@ export function SearchPage() {
           />
         )}
       </div>
+    </div>
+  );
+}
+
+const TIMETABLE_KEY = 'freeroom.timetable';
+const SLOT_MS = 15 * 60_000;
+
+/**
+ * "Free until my next class" (backlog 17): import a timetable (.ics) once; it stays on this device
+ * only. One tap then searches rooms free from now until the next class today.
+ */
+function NextClassFilter({ onPick }: { onPick: (p: Record<string, string>) => void }) {
+  const now = useNow(60_000);
+  const [ics, setIcs] = useState(() => {
+    try {
+      return localStorage.getItem(TIMETABLE_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const next = ics ? nextClassToday(ics, now, campusTimeZone()) : null;
+  const [msg, setMsg] = useState('');
+  const load = async (file: File | undefined) => {
+    if (!file) return;
+    const text = await file.text().catch(() => '');
+    if (!/BEGIN:VEVENT/.test(text)) {
+      setMsg('That file has no classes in it. Export your timetable as an .ics calendar file.');
+      return;
+    }
+    setIcs(text.slice(0, 1_000_000));
+    setMsg('Timetable added. It stays on this device.');
+    try {
+      localStorage.setItem(TIMETABLE_KEY, text.slice(0, 1_000_000));
+    } catch {
+      // private mode: works for this visit only
+    }
+  };
+  const from = new Date(Math.ceil(now.getTime() / SLOT_MS) * SLOT_MS);
+  return (
+    <div className="flex flex-col justify-end gap-1 text-sm font-medium">
+      {next && next > from ? (
+        <Button
+          variant="outline"
+          onClick={() =>
+            onPick({
+              date: campusDay(now),
+              from: formatCampus(from, 'HH:mm'),
+              to: formatCampus(next, 'HH:mm'),
+              freeNow: '',
+            })
+          }
+        >
+          <CalendarClock className="size-4" aria-hidden /> Free until my next class ({fmtTime(next)}
+          )
+        </Button>
+      ) : (
+        <label className="flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-line px-3 focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-slate">
+          <CalendarClock className="size-4" aria-hidden />
+          {ics ? 'No more classes today' : 'Add my timetable (.ics)'}
+          <input
+            type="file"
+            accept=".ics,text/calendar"
+            className="sr-only"
+            onChange={(e) => void load(e.target.files?.[0])}
+          />
+        </label>
+      )}
+      <p role="status" className="text-xs font-normal text-muted">
+        {msg}
+      </p>
     </div>
   );
 }

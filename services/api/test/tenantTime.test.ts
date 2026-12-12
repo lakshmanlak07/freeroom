@@ -23,6 +23,7 @@ const as = (t: Tid) => ({ 'x-forwarded-host': `${t}.${BASE}`, 'x-dev-tenant': t 
 
 let t: Awaited<ReturnType<typeof setupTestApp>>;
 
+// Several full campus syncs: slower than the default hook limit when files run in parallel.
 beforeAll(async () => {
   t = await setupTestApp({ now: NOW, deps: { baseDomain: BASE } });
   const umass = TENANT_REGISTRY[0]!;
@@ -44,7 +45,7 @@ beforeAll(async () => {
       timeZone,
     );
   }
-});
+}, 300_000);
 
 const book = (tid: Tid, start: string, end: string, key: string, roomId = 'LGRT-0101') =>
   t.req(

@@ -19,7 +19,7 @@ import {
   UserRound,
   Users,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError } from '@/api/client';
 import { useAuth } from '@/auth/AuthProvider';
@@ -170,14 +170,13 @@ function WatchButton({ roomId }: { roomId: string }) {
     <>
       <button
         type="button"
-        aria-pressed={on}
-        disabled={!q.data || set.isPending}
-        className="inline-flex items-center gap-1 font-semibold text-brown-ink underline"
+        aria-disabled={!q.data || set.isPending}
+        className="inline-flex min-h-11 items-center gap-1 font-semibold text-brown-ink underline md:min-h-8"
         title="For the next 24 hours, get a notification when a booking here is cancelled or ends early"
-        onClick={() => set.mutate(!on)}
+        onClick={() => q.data && !set.isPending && set.mutate(!on)}
       >
         <Bell className={cn('size-4', on && 'fill-gold')} aria-hidden />
-        {on ? 'Watching. Stop' : 'Tell me when it’s free'}
+        {on ? 'Stop watching this room' : 'Tell me when it’s free'}
       </button>
       {set.isError && (
         <span role="alert" className="text-amber-ink">
@@ -316,6 +315,18 @@ export function RoomPage() {
     }
   };
 
+  // Walk-up booking (backlog 30): the door QR links here with ?checkin=1. Open the sheet on the
+  // next free hour, unless one of today's bookings here is already mine (then I came to check in).
+  const walkUp = sp.get('checkin') === '1' && canReserve && !!me && schedule.isSuccess;
+  useEffect(() => {
+    if (!walkUp) return;
+    const mineNow = items.some(
+      (x) => x.kind === 'reservation' && x.isMine && Date.parse(x.end) > now.getTime(),
+    );
+    if (day === today && !mineNow) reserveNext();
+    setSp(day === today ? {} : { date: day }, { replace: true });
+  }, [walkUp]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (room.error instanceof ApiError && room.error.status === 404) {
     return (
       <div className="p-6">
@@ -391,7 +402,7 @@ export function RoomPage() {
               {alertsOn && me && <WatchButton roomId={roomId} />}
               <button
                 type="button"
-                className="font-semibold text-brown-ink underline"
+                className="min-h-11 font-semibold text-brown-ink underline md:min-h-8"
                 onClick={() => void share()}
               >
                 Share
