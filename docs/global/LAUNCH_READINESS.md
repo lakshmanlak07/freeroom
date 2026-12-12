@@ -2,7 +2,8 @@
 
 Branch `claude/freeroom-global-expansion-4e51c3` (PR #1), measured after six feature batches and a
 three-part audit. Every number below comes from a run on this date; "local" means DynamoDB Local
-plus the real API and web app on this machine, not AWS. Nothing on this branch is deployed yet.
+plus the real API and web app on this machine. "Dev" means this branch deployed to `FreeRoom-dev`
+(us-east-2) on 2026-12-12, with the UMass data migrated to tenant keys. Prod still runs `main` (v1.4.0).
 
 ## Headline numbers
 
@@ -12,25 +13,26 @@ plus the real API and web app on this machine, not AWS. Nothing on this branch i
 | Full API suite on DynamoDB Local | Never fully clean (one file timed out each run) | 292 / 292, then 293 / 293 (new demo test), two clean runs |
 | All unit + integration tests | — | **566** (domain 179, shared 14, web 50, infra 30, API 293) |
 | Playwright (desktop, iPhone 14, Pixel 7) | 22 passed, 23 failed (wrong local users, then real bugs) | **61 passed, 0 real failures**, 8 skipped by design (deployed-only, campus picker, store screenshots). 1 test (people count) flaked once under full-suite load; it passed in the 2 earlier full runs and 3 of 3 alone |
-| Lighthouse accessibility, signed in | not measured on this branch | **100** on home, room and map, light and dark (target ≥ 95) |
+| Playwright against deployed dev | not run on this branch | **55 passed** + 1 test bug fixed and rerun (invites 7 / 7); 9 skipped by design (local-only data setup, campus picker, store screenshots) |
+| Lighthouse accessibility, signed in | not measured on this branch | **100** on home, room and map, light and dark, locally and on dev (target ≥ 95). Dev performance: home 100, room 98–99, map 65–67 |
 | axe serious/critical violations | 2 pages failing (My Reservations: introduced and caught in this pass; room timeline: older) | 0 (14 of 14 axe page checks, light and dark) |
 | `pnpm audit` | 4 advisories (3 moderate, 1 low) | **0** |
 | Audit findings, medium or worse, open | 10 | **0** (2 more turned out not to be bugs) |
 
-## v1 release gate (PRD §0.1): 5 of 7 met, 2 partial
+## v1 release gate (PRD §0.1): 6 of 7 met, 1 partial
 
 | # | Gate item | Status | Evidence / what is missing |
 | --- | --- | --- | --- |
-| 1 | Deployed from `main` by GitHub Actions with OIDC, HTTPS on CloudFront | **Partial** | `main` (v1.4.0) is live, deployed 2026-11-15. The OIDC deploy is blocked by the AWS account's SCP (`iam:CreateOpenIDConnectProvider` denied), so deploys run from a maintainer machine. This branch is not merged or deployed |
+| 1 | Deployed from `main` by GitHub Actions with OIDC, HTTPS on CloudFront | **Partial** | `main` (v1.4.0) is live, deployed 2026-11-15. The OIDC deploy is blocked by the AWS account's SCP (`iam:CreateOpenIDConnectProvider` denied), so deploys run from a maintainer machine. This branch is on dev, not merged to `main` and not in prod |
 | 2 | BR-1/5/6/8/9 enforced on the server, tested, CI green | **Met** | 293 API integration tests incl. the 50-way concurrency test; CI green on `ce74d85` |
 | 3 | No PII leaks | **Met** | `assertNoPII` on every handler test. Fixed in this pass: calendar-feed tokens were written to the http log |
 | 4 | Abuse protection | **Met** | WAF + managed rules, stage throttling, quotas, zod everywhere. Added: 20 booking changes an hour per user |
 | 5 | Operability | **Met** | Alarms, dashboard, PITR, RUNBOOK (infra tests). Gap (low): the new `NotificationFailures` metric has no alarm |
-| 6 | Playwright against the deployed URL, keyboard UI, Lighthouse a11y ≥ 95 | **Partial** | Met locally (Lighthouse 100, axe clean, Playwright above). Not run against a deployed URL because the branch is not deployed |
+| 6 | Playwright against the deployed URL, keyboard UI, Lighthouse a11y ≥ 95 | **Met (dev)** | Playwright and Lighthouse against `FreeRoom-dev`, numbers above. Repeat on prod after the prod deploy |
 | 7 | README, DEPLOY, RUNBOOK, SECURITY | **Met** | All present; README test counts updated in this pass |
 
 FreeRoom Global G0 exit ("UMass runs as tenant `umass` with no behaviour change; all v1 tests and
-the isolation suite green"): **met locally**. G1 (3 live campuses) needs owner decisions, below.
+the isolation suite green"): **met on dev** (migration copied all 27,520 v1 items; originals kept). G1 (3 live campuses) needs owner decisions, below.
 
 ## Audit (2026-12-12): what was found and what happened
 
@@ -86,10 +88,19 @@ accessibility), then a local Playwright run that found more.
 | Focus not returned after the walk-up sheet closes; focus lost after a row action; reports list live region; door page empty heading while loading | Beyond WCAG AA blockers; Lighthouse and axe pass |
 | No alarm on `NotificationFailures` | Alerts are best effort; add when alerts go to prod |
 
+## Found by the dev deploy (fixed)
+
+| Finding | Fix |
+| --- | --- |
+| API Gateway HTTP APIs refuse `capacitor://` CORS origins, so the deploy failed and rolled back | Only the `https://` native origin goes to API Gateway. `ponytail:` note: the iOS app shell needs Lambda-side CORS before it ships |
+| `postDeploy.ts` wrote test users with no tenant and crashed | It runs in single-campus mode (`TENANT_FALLBACK=umass`), like the Lambdas |
+| v1 data invisible to the new code until migrated | Ran the UMass migration on dev: 12,845 copied + 14,675 already present = 27,520 of 27,520. **Prod needs the same step right after its deploy** |
+| The invite e2e test only worked with local dev sign-in | Uses the shared sign-in helper (Cognito when deployed) |
+
 ## What blocks launch (owner decisions)
 
-1. **Merge and deploy this branch.** Needs your go-ahead (CLAUDE.md: ask before deploying to AWS).
-   Then run Playwright and Lighthouse against the deployed URL to close gate item 6.
+1. **Merge and deploy to prod.** Dev is done. Prod needs the deploy, then the UMass migration
+   (`services/api/scripts/migrate-tenant.ts --apply`), then Playwright and Lighthouse on the prod URL.
 2. **Feature flags in prod.** `checkIn`, `reports`, `alerts`, `directions`, `invites` are off in
    prod. Turning on check-in needs a PRD line and door posters.
 3. **Open self-sign-up (AUDIT M1)** and **OIDC deploys (AUDIT M2, account SCP)** are still open from

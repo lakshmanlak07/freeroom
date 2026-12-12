@@ -2,7 +2,6 @@
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
-import { NATIVE_APP_ORIGINS } from '../lib/fn';
 import { FreeRoomStack } from '../lib/freeroom-stack';
 
 const synth = (stage: 'dev' | 'prod') => {
@@ -149,7 +148,7 @@ describe('Api', () => {
     });
     dev.hasResourceProperties('AWS::ApiGatewayV2::Api', {
       CorsConfiguration: Match.objectLike({
-        AllowOrigins: ['http://localhost:5173', ...NATIVE_APP_ORIGINS],
+        AllowOrigins: ['http://localhost:5173', 'https://app.freeroom.app'],
       }),
     });
     // prod must never trust a localhost origin (CORS, OAuth redirects, map key referers)
@@ -157,7 +156,7 @@ describe('Api', () => {
     // FreeRoom Global: prod trusts exactly the native app origins (bearer auth, no cookies)
     prod.hasResourceProperties('AWS::ApiGatewayV2::Api', {
       CorsConfiguration: Match.objectLike({
-        AllowOrigins: NATIVE_APP_ORIGINS,
+        AllowOrigins: ['https://app.freeroom.app'],
         AllowHeaders: Match.arrayWith(['x-freeroom-tenant']),
       }),
     });

@@ -38,6 +38,12 @@ export async function login(page: Page, u: TestUser) {
     }
   });
   await page.goto('/login');
+  await signIn(page, u);
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Search' })).toBeVisible();
+}
+
+/** Fill whichever sign-in form the page shows: dev auth locally, Cognito when deployed. */
+export async function signIn(page: Page, u: TestUser) {
   const devId = page.getByLabel('Dev user id');
   const email = page.getByLabel('Email');
   await expect(devId.or(email)).toBeVisible();
@@ -51,7 +57,6 @@ export async function login(page: Page, u: TestUser) {
     await page.getByLabel('Password').fill(c.password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   }
-  await expect(page.getByRole('navigation').getByRole('link', { name: 'Search' })).toBeVisible();
 }
 
 /** YYYY-MM-DD for "today + n" on campus, and that day's HH:MM campus time as a UTC ISO string. */

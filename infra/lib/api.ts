@@ -143,7 +143,13 @@ export class Api extends Construct {
     // The SPA reaches the API same-origin through CloudFront (/api/*), so CORS is only for the
     // local Vite dev server against the dev stage and for the native apps (FreeRoom Global).
     // (Listing the CloudFront origin here would also create a CloudFront ↔ API dependency cycle.)
-    const corsOrigins = [...devOrigins(stage), ...NATIVE_APP_ORIGINS];
+    // HTTP API CORS accepts only http(s) origins: a capacitor:// origin fails the deploy.
+    // ponytail: the iOS shell (capacitor://) gets no CORS yet; before shipping iOS, answer its
+    // preflight in the Lambda (Hono cors) instead of API Gateway.
+    const corsOrigins = [
+      ...devOrigins(stage),
+      ...NATIVE_APP_ORIGINS.filter((o) => o.startsWith('https://')),
+    ];
     this.httpApi = new HttpApi(this, 'Http', {
       apiName: `freeroom-${stage}`,
       corsPreflight: corsOrigins.length
