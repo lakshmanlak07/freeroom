@@ -313,7 +313,18 @@ export function RoomPage() {
       setRange({ start: new Date(t), end: new Date(end) });
       return;
     }
+    // Nothing left today (late evening): try the next day instead of doing nothing.
+    if (day < addDays(today, 7)) {
+      setDay(addDays(day, 1));
+      setOpenNext(true);
+    }
   };
+  const [openNext, setOpenNext] = useState(false);
+  useEffect(() => {
+    if (!openNext || !schedule.isSuccess || schedule.isFetching) return;
+    setOpenNext(false);
+    reserveNext();
+  }, [openNext, schedule.isSuccess, schedule.isFetching]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Walk-up booking (backlog 30): the door QR links here with ?checkin=1. Open the sheet on the
   // next free hour, unless one of today's bookings here is already mine (then I came to check in).

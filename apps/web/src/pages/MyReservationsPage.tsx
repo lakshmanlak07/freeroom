@@ -273,6 +273,7 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
       <div className="min-w-[16rem] flex-1">
         <Link
           to={`/rooms/${encodeURIComponent(r.roomId)}?date=${campusDay(start)}`}
+          id={`res-${r.id}-room`}
           className="text-lg font-semibold hover:underline"
         >
           {roomName(r.roomId)}
@@ -382,7 +383,7 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
         {checkInOn && canCheckIn(live, now).ok && (
           <Button
             size="sm"
-            aria-label={`Check in to ${roomName(r.roomId)}`}
+            aria-describedby={`res-${r.id}-room`}
             onClick={() => checkIn.mutate()}
             disabled={checkIn.isPending}
           >
@@ -393,7 +394,7 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
           <Button
             size="sm"
             variant="outline"
-            aria-label={`Running late to ${roomName(r.roomId)}`}
+            aria-describedby={`res-${r.id}-room`}
             onClick={() => late.mutate()}
             disabled={late.isPending}
           >
@@ -404,29 +405,31 @@ function ReservationRow({ r, onHistory }: { r: MyReservation; onHistory: () => v
           <Button
             size="sm"
             variant="outline"
-            aria-label={`Extend ${roomName(r.roomId)} by 30 minutes`}
+            aria-describedby={`res-${r.id}-room`}
             onClick={() => extend.mutate()}
             disabled={extend.isPending}
           >
-            <Plus className="size-4" aria-hidden /> 30 min
+            <Plus className="size-4" aria-hidden />
+            <span className="sr-only">Extend by </span>30 min
           </Button>
         )}
         {checkInOn && !attendee && canShrink(live, shorter, now).ok && (
           <Button
             size="sm"
             variant="outline"
-            aria-label={`Shorten ${roomName(r.roomId)} by 30 minutes`}
+            aria-describedby={`res-${r.id}-room`}
             onClick={() => shrink.mutate()}
             disabled={shrink.isPending}
           >
-            <Minus className="size-4" aria-hidden /> 30 min
+            <Minus className="size-4" aria-hidden />
+            <span className="sr-only">Shorten by </span>30 min
           </Button>
         )}
         {checkInOn && !attendee && canEndEarly(live, now).ok && (
           <Button
             size="sm"
             variant="outline"
-            aria-label={`End ${roomName(r.roomId)} now`}
+            aria-describedby={`res-${r.id}-room`}
             onClick={() => endNow.mutate()}
             disabled={endNow.isPending}
           >

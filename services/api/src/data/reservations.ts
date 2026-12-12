@@ -265,7 +265,9 @@ export async function createReservation(db: Db, input: CreateInput): Promise<Cre
             GSI2SK: keys.gsi2.resSk(rec.start),
             ...(rec.status === 'PENDING_CONFIRMATION'
               ? { GSI4PK: keys.gsi4.sweepRes, GSI4SK: keys.gsi4.sk(rec.cutoffAt, rec.id) }
-              : noShowIndex(rec)),
+              : rec.checkedInAt
+                ? {} // already here (demo seed): nothing for the no-show sweep
+                : noShowIndex(rec)),
           },
           ConditionExpression: 'attribute_not_exists(PK)',
         },
