@@ -121,6 +121,25 @@ describe('invite links', () => {
 });
 
 describe('joining', () => {
+  it('a join/leave loop is cut off (each one notifies the owner)', async () => {
+    // Own owner, slot and day: booking() hands out hours on one day in order, and faculty1's
+    // invites count against its own hourly limit in the other tests.
+    const r = await t.reserve(
+      'student2',
+      'CS-0111',
+      '2026-11-19T15:00:00.000Z',
+      '2026-11-19T15:30:00.000Z',
+    );
+    expect(r.status).toBe(201);
+    const tok = (await invite(r.body.id as string, 'student2')).body.token as string;
+    let status = 200;
+    for (let i = 0; i < 31 && status === 200; i++) {
+      status = (await t.req('admin1', i % 2 ? 'DELETE' : 'POST', `/invites/${tok}/join`)).status;
+    }
+    expect(status).toBe(429);
+    expect((await t.req('student2', 'DELETE', `/reservations/${r.body.id}`)).status).toBe(200);
+  });
+
   it('is idempotent, and the owner cannot join their own booking', async () => {
     const id = await booking();
     const tok = (await invite(id)).body.token as string;
@@ -217,7 +236,7 @@ describe('calendar (.ics)', () => {
     const ev = new ICAL.Event(vevent);
     expect(ev.uid).toBe(`${id}@freeroom`);
     expect(ev.summary).toMatch(/^Study session · /);
-    expect(ev.location).toMatch(/UMass Amherst$/);
+    expect(ev.location).toMatch(/University of Massachusetts Amherst$/);
     expect(vevent.getFirstProperty('dtstart')!.getParameter('tzid')).toBe('America/New_York');
     expect(vevent.getFirstSubcomponent('valarm')).toBeTruthy();
 
@@ -281,5 +300,18 @@ describe('calendar subscription feed', () => {
     expect(live).toHaveLength(1);
     expect((await t.req('student2', 'DELETE', '/calendar-feed')).status).toBe(200);
     expect((await feed(live[0]!)).status).toBe(404);
+  });
+
+  it('a link stops working a year after it was made', async () => {
+    const token = (await t.req('tutor1', 'POST', '/calendar-feed')).body.token as string;
+    const start = t.clock.now;
+    try {
+      t.clock.now = new Date(start.getTime() + 364 * 86_400_000);
+      expect((await feed(token)).status).toBe(200);
+      t.clock.now = new Date(start.getTime() + 366 * 86_400_000);
+      expect((await feed(token)).status).toBe(404);
+    } finally {
+      t.clock.now = start;
+    }
   });
 });

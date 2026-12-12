@@ -58,6 +58,7 @@ export function tenantCache(db: Db, ttlMs = 60_000, clock: () => number = Date.n
     const hit = cache.get(id);
     if (hit && clock() - hit.at < ttlMs) return hit.value;
     const value = await getTenant(db, id);
+    if (cache.size > 200) cache.clear(); // unknown slugs from anonymous callers can't grow it forever
     cache.set(id, { at: clock(), value });
     return value;
   };

@@ -25,7 +25,14 @@ const SafeText = (max: number) =>
     .string()
     .trim()
     .max(max)
-    .refine((s) => !/[<>]/.test(s), 'HTML is not allowed');
+    .refine((s) => !/[<>]/.test(s), 'HTML is not allowed')
+    // Control, line-separator and bidi-override characters let text fake extra lines or reverse
+    // what a notification appears to say. Plain line breaks (text boxes) stay allowed.
+    .refine(
+      // eslint-disable-next-line no-control-regex -- matching control characters is the point
+      (s) => !/[\u0000-\u0009\u000b-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(s),
+      'Text contains characters that are not allowed',
+    );
 
 // ---------- Auth / profile ----------
 export const ContactSchema = z

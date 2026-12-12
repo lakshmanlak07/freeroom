@@ -11,7 +11,7 @@ plus the real API and web app on this machine. "Dev" means this branch deployed 
 | --- | --- | --- |
 | CI on the branch | Red on 4 pushes in a row (cdk-nag, then a test hook timeout) | Green on the last 3 pushes |
 | Full API suite on DynamoDB Local | Never fully clean (one file timed out each run) | 292 / 292, then 293 / 293 (new demo test), two clean runs |
-| All unit + integration tests | — | **566** (domain 179, shared 14, web 50, infra 30, API 293) |
+| All unit + integration tests | — | **569** (domain 179, shared 15, web 50, infra 30, API 295) |
 | Playwright (desktop, iPhone 14, Pixel 7) | 22 passed, 23 failed (wrong local users, then real bugs) | **61 passed, 0 real failures**, 8 skipped by design (deployed-only, campus picker, store screenshots). 1 test (people count) flaked once under full-suite load; it passed in the 2 earlier full runs and 3 of 3 alone |
 | Playwright against deployed dev | not run on this branch | **55 passed** + 1 test bug fixed and rerun (invites 7 / 7); 9 skipped by design (local-only data setup, campus picker, store screenshots) |
 | Lighthouse accessibility, signed in | not measured on this branch | **100** on home, room and map, light and dark, locally and on dev (target ≥ 95). Dev performance: home 100, room 98–99, map 65–67 |
@@ -97,6 +97,37 @@ accessibility), then a local Playwright run that found more.
 | v1 data invisible to the new code until migrated | Ran the UMass migration on dev: 12,845 copied + 14,675 already present = 27,520 of 27,520. **Prod needs the same step right after its deploy** |
 | The invite e2e test only worked with local dev sign-in | Uses the shared sign-in helper (Cognito when deployed) |
 
+## Hardening round (2026-12-12, whole codebase)
+
+Two independent read-only security reviews of the whole app (API; infra and web client, with
+header checks against the live dev site). **0 critical, 0 high.** Every fix below has a test or
+an infra assertion unless marked.
+
+| Severity | Finding | Fix |
+| --- | --- | --- |
+| Medium | A join/leave loop on an invite link sent the owner one notification (and email, with SES on) per call | 30 joins + leaves an hour per user (`RATE_LIMITED`); test |
+| Medium (dev) | `/demo-logins.json` on the dev site holds the demo passwords, including `admin1` | **Owner decision**, see below |
+| Low | Calendar-feed links never expired | Expire a year after creation (checked on read, DynamoDB TTL cleans up); test |
+| Low | Control, line-separator and bidi-override characters accepted in aliases, purposes and messages, and copied into calendar files | Refused in all user text (line breaks still allowed); stripped in calendar text; tests |
+| Low | Unknown campus names from anonymous callers grew the tenant cache without limit | Capped at 200 entries |
+| Low | Directions cache and door positions were shared across campuses; calendar files said "UMass Amherst" for every campus | Cache key carries the campus; door positions are UMass-only; the location uses the campus name; test updated |
+| Low | Access logs could not identify an abuser | IP and the opaque user id added (route template only, never the raw path, which can hold invite tokens) |
+| Low | A repeat room report used up the hourly report allowance | Duplicate check first |
+| Low | No alarm on failed notifications | `NotificationFailures` alarm (> 5 in 5 min) + RUNBOOK entry |
+
+Checked and fine (from the reviews): dev auth and demo endpoints refused in prod at synth time and
+at cold start; IDOR on reservations, claims, invites, notifications and contact reveal; token
+entropy, hashing and timing-safe compares; SSRF guard on connector fetches; no open redirect;
+zod strips unknown keys; no ReDoS-prone regexes; strict CSP (`script-src 'self'`), HSTS preload,
+`frame-ancestors 'none'`; S3 private behind OAC; no source maps shipped; only the reveal Lambda
+can decrypt contact info; `pnpm audit` clean; no secrets tracked in git.
+
+Not changed, with reasons: per-route API throttles (the public routes are the same ones signed-in
+users browse; per-IP limits are the prod WAF's job); `/campus-requests` rate limit (API Gateway
+already requires a sign-in); tokens in `localStorage` (only exploitable through XSS, which the CSP
+blocks); the `custom:tenant` attribute does not exist yet; when it is added it must be
+non-writable by users (noted for W3).
+
 ## What blocks launch (owner decisions)
 
 1. **Merge and deploy to prod.** Dev is done. Prod needs the deploy, then the UMass migration
@@ -108,3 +139,7 @@ accessibility), then a local Playwright run that found more.
 4. **Live 25Live data and campus SSO** wait on UMass IT credentials; Bedrock search waits on the
    Anthropic use-case form in the Bedrock console.
 5. PR #1's title still describes only the first commit (market sizing and PRD).
+6. **Dev demo logins:** `/demo-logins.json` publishes the demo passwords for one-click judge
+   sign-in. Keep it (demo convenience), or drop `admin1` from it and rotate that password.
+7. **`app.freeroom.app`** is trusted for CORS and the map key (the native apps). Confirm you own
+   that domain, or remove it until the apps ship.

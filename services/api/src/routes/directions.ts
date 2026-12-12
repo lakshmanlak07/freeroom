@@ -5,6 +5,7 @@
  */
 import { ROOM_HOLDING_STATUSES, arrivalVerdict, type ScheduleBlock } from '@freeroom/domain';
 import { campusDay } from '../tenantTime';
+import { tenantPrefix } from '../data/keys';
 import { currentTimeZone } from '../tenantContext';
 import { RouteQuerySchema, type LatLng, type RouteResponse } from '@freeroom/shared';
 import { Hono } from 'hono';
@@ -16,7 +17,7 @@ import { takeRateToken } from '../data/users';
 import { RouteCache, roundLatLng, type WalkLeg } from '../directions/router';
 import { AppError, parse } from '../errors';
 import { metric } from '../metrics';
-import { ENTRANCES } from '../twentyfive/campus';
+import { entrancesOf } from '../twentyfive/campus';
 
 export const ROUTES_PER_MINUTE = 20;
 
@@ -44,7 +45,7 @@ export function directionsRoutes(ctx: Ctx) {
       const id = q.from.slice('building:'.length);
       const b = buildings.find((x) => x.buildingId === id);
       if (!b) throw new AppError('NOT_FOUND', 'Building not found');
-      const door = ENTRANCES[id]?.main;
+      const door = entrancesOf(id)?.main;
       origin = door ? { lat: door.lat, lng: door.lng } : { lat: b.lat, lng: b.lng };
     } else {
       const [lat, lng] = q.from.split(',').map(Number) as [number, number];
@@ -55,12 +56,12 @@ export function directionsRoutes(ctx: Ctx) {
     }
 
     const building = buildings.find((x) => x.buildingId === room.buildingId);
-    const door = ENTRANCES[room.buildingId]?.[accessible ? 'accessible' : 'main'];
+    const door = entrancesOf(room.buildingId)?.[accessible ? 'accessible' : 'main'];
     const destination = door
       ? { lat: door.lat, lng: door.lng, label: door.label }
       : { lat: room.lat, lng: room.lng, label: building?.name ?? room.buildingId };
 
-    const key = `${origin.lat},${origin.lng}|${room.roomId}|${accessible}`;
+    const key = `${tenantPrefix()}${origin.lat},${origin.lng}|${room.roomId}|${accessible}`;
     let leg: WalkLeg | undefined = cache.get(key, now.getTime());
     if (!leg) {
       try {

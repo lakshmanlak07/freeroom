@@ -43,9 +43,11 @@ import { getUser, takeRateToken } from '../data/users';
 import { AppError } from '../errors';
 import { buildCalendar, buildIcs, type IcsEvent } from '../ics';
 import { metric } from '../metrics';
-import { ENTRANCES } from '../twentyfive/campus';
+import { entrancesOf } from '../twentyfive/campus';
 
 export const INVITES_PER_HOUR = 10;
+/** Joins + leaves an hour per user: each one notifies the booking's owner. */
+export const JOINS_PER_HOUR = 30;
 const ACTIVE = ['PENDING_CONFIRMATION', 'CONFIRMED'];
 const gone = () => new AppError('NOT_FOUND', 'This invite link isn’t valid anymore');
 
@@ -74,11 +76,18 @@ export function inviteRoutes(ctx: Ctx) {
     return { user, rec };
   }
 
+  /** Every join and leave notifies the owner: a join/leave loop must not flood them. */
+  async function joinLimit(userId: string) {
+    if (!(await takeRateToken(ctx.db, userId, 'joinleave', ctx.now(), JOINS_PER_HOUR, 'hour'))) {
+      throw new AppError('RATE_LIMITED', 'Too many joins and leaves. Try again later.');
+    }
+  }
+
   async function placeOf(rec: ReservationRecord) {
     const { rooms, buildings } = await getCatalog(ctx.db, ctx.now().getTime());
     const room = rooms.find((x) => x.roomId === rec.roomId);
     const building = buildings.find((b) => b.buildingId === room?.buildingId);
-    const door = ENTRANCES[room?.buildingId ?? '']?.main;
+    const door = entrancesOf(room?.buildingId ?? '')?.main;
     return {
       roomName: room?.name ?? rec.roomId,
       capacity: room?.capacity ?? 1,
@@ -169,6 +178,7 @@ export function inviteRoutes(ctx: Ctx) {
   r.post('/invites/:token/join', async (c) => {
     const user = c.get('user');
     if (!user) throw new AppError('UNAUTHORIZED', 'Sign in to join');
+    await joinLimit(user.userId);
     const found = await resolveInvite(ctx.db, c.req.param('token')!, ctx.now());
     if (!found) throw gone();
     const { capacity } = await placeOf(found.rec);
@@ -180,6 +190,8 @@ export function inviteRoutes(ctx: Ctx) {
   r.delete('/invites/:token/join', async (c) => {
     const user = c.get('user');
     if (!user) throw new AppError('UNAUTHORIZED', 'Sign in required');
+    await joinLimit(user.userId);
+    await joinLimit(user.userId);
     const found = await resolveInvite(ctx.db, c.req.param('token')!, ctx.now());
     if (!found) throw gone();
     await leaveReservation(ctx.db, found.rec, user.userId, user.displayAlias, ctx.now());
@@ -190,6 +202,7 @@ export function inviteRoutes(ctx: Ctx) {
   r.delete('/reservations/:id/attendance', async (c) => {
     const user = c.get('user');
     if (!user) throw new AppError('UNAUTHORIZED', 'Sign in required');
+    await joinLimit(user.userId);
     const rec = await getReservation(ctx.db, c.req.param('id')!);
     if (!rec) throw new AppError('NOT_FOUND', 'Reservation not found');
     await leaveReservation(ctx.db, rec, user.userId, user.displayAlias, ctx.now());
@@ -200,6 +213,7 @@ export function inviteRoutes(ctx: Ctx) {
     rec: ReservationRecord,
     place: { roomName: string; buildingName: string },
     link: string,
+    campus: string,
   ): IcsEvent => ({
     uid: `${rec.id}@freeroom`,
     sequence: rec.version,
@@ -207,7 +221,7 @@ export function inviteRoutes(ctx: Ctx) {
     end: new Date(rec.end),
     stamp: ctx.now(),
     summary: `Study session · ${place.roomName}`,
-    location: `${place.roomName}, ${place.buildingName}, UMass Amherst`,
+    location: `${place.roomName}, ${place.buildingName}, ${campus}`,
     description: `Join on FreeRoom: ${link}\nGet directions: ${link}${link.includes('?') ? '&' : '?'}directions=1\nFreeRoom bookings are informal and student-run.`,
     url: link,
     // Ended early (COMPLETED) still happened: keep it in calendars, just shorter.
@@ -220,7 +234,7 @@ export function inviteRoutes(ctx: Ctx) {
     place: { roomName: string; buildingName: string },
     link: string,
   ) {
-    const body = buildIcs(icsEvent(rec, place, link));
+    const body = buildIcs(icsEvent(rec, place, link, c.get('tenant').name));
     const file = place.roomName.replace(/[^A-Za-z0-9]+/g, '-');
     c.header('content-type', 'text/calendar; charset=utf-8');
     c.header('content-disposition', `attachment; filename="freeroom-${file}.ics"`);
@@ -253,19 +267,19 @@ export function inviteRoutes(ctx: Ctx) {
       throw new AppError('RATE_LIMITED', 'That’s a lot of new links — try again in a bit');
     }
     const token = newInviteToken();
-    await setCalendarFeed(ctx.db, user.userId, token);
+    await setCalendarFeed(ctx.db, user.userId, token, ctx.now());
     const body: CalendarFeedResponse = { token };
     return c.json(body, 201);
   });
 
   r.delete('/calendar-feed', async (c) => {
-    await setCalendarFeed(ctx.db, c.get('user').userId, null);
+    await setCalendarFeed(ctx.db, c.get('user').userId, null, ctx.now());
     return c.json({ revoked: true });
   });
 
   /** Bearer link for calendar apps: upcoming bookings I own or joined. Rooms and times only. */
   r.get('/calendar-feeds/:token/feed.ics', async (c) => {
-    const userId = await resolveCalendarFeed(ctx.db, c.req.param('token'));
+    const userId = await resolveCalendarFeed(ctx.db, c.req.param('token'), ctx.now());
     // A suspended account's feed stops like a revoked one (same answer, nothing to probe).
     if (!userId || (await getUser(ctx.db, userId))?.status === 'SUSPENDED') throw gone();
     const now = ctx.now();
@@ -279,6 +293,7 @@ export function inviteRoutes(ctx: Ctx) {
           rec,
           await placeOf(rec),
           `${siteOrigin(c)}/rooms/${encodeURIComponent(rec.roomId)}`,
+          c.get('tenant').name,
         ),
       ),
     );

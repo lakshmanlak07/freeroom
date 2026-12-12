@@ -11,7 +11,7 @@ import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import { GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { AppError } from '../errors';
-import { queryAll, type Db } from './db';
+import { queryAll, ttlFrom, type Db } from './db';
 import { keys } from './keys';
 import {
   eventPut,
@@ -288,7 +288,10 @@ export async function listJoined(db: Db, userId: string, now: Date) {
  * Calendar subscription (FEATURE_BACKLOG 45): one private feed link per user. Only SHA-256(token)
  * is stored. `token: null` revokes; a new token replaces the old one in the same transaction.
  */
-export async function setCalendarFeed(db: Db, userId: string, token: string | null) {
+/** A feed link stops working a year after it was made (make a new one in the app). */
+const FEED_DAYS = 365;
+
+export async function setCalendarFeed(db: Db, userId: string, token: string | null, now: Date) {
   const tokenHash = token ? hashInviteToken(token) : null;
   // The ref write is conditioned on the token we read, so two rotations at once can't leave a
   // live token that no ref points to (it could never be revoked). The loser re-reads and retries.
@@ -316,7 +319,14 @@ export async function setCalendarFeed(db: Db, userId: string, token: string | nu
           }
         : { Delete: { TableName: db.table, Key: keys.calendarFeedRef(userId), ...cond } },
       ...(tokenHash
-        ? [{ Put: { TableName: db.table, Item: { ...keys.calendarFeed(tokenHash), userId } } }]
+        ? [
+            {
+              Put: {
+                TableName: db.table,
+                Item: { ...keys.calendarFeed(tokenHash), userId, ttl: ttlFrom(now, FEED_DAYS) },
+              },
+            },
+          ]
         : []),
     ];
     try {
@@ -329,10 +339,16 @@ export async function setCalendarFeed(db: Db, userId: string, token: string | nu
 }
 
 /** The user a feed token belongs to, or null (unknown and revoked look the same). */
-export async function resolveCalendarFeed(db: Db, token: string): Promise<string | null> {
+export async function resolveCalendarFeed(
+  db: Db,
+  token: string,
+  now: Date,
+): Promise<string | null> {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
   const r = await db.doc.send(
     new GetCommand({ TableName: db.table, Key: keys.calendarFeed(hashInviteToken(token)) }),
   );
+  // DynamoDB deletes expired items up to days late: check the expiry here too.
+  if (typeof r.Item?.ttl === 'number' && r.Item.ttl <= now.getTime() / 1000) return null;
   return (r.Item?.userId as string | undefined) ?? null;
 }

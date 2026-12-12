@@ -167,7 +167,7 @@ Requires Node ≥ 22.19 (CI uses 24), pnpm via `corepack enable`, and Docker or 
 
 ```bash
 pnpm lint && pnpm typecheck
-pnpm test                       # 566 tests: domain rules, API integration on DynamoDB Local,
+pnpm test                       # 569 tests: domain rules, API integration on DynamoDB Local,
                                 # 50-way concurrency, adversarial/IDOR audit, sync/sweeper crash
                                 # recovery, infra assertions
 # + 70 Playwright tests: golden path (desktop, iPhone 14, Pixel 7), axe in light AND dark,
@@ -204,7 +204,7 @@ The full guide (first-time bootstrap, the GitHub pipeline, secrets, SES, real 25
 
 | Area                                                                                             | Status                                                                                                                                                                                                                                                                                                  |
 | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Core rules BR-1/5/6/8/9 (server-enforced, tested)                                                | ✅ Shipped. 566 automated tests + 70 Playwright + adversarial/IDOR audit ([TRACEABILITY](docs/TRACEABILITY.md), [AUDIT](docs/AUDIT.md))                                                                                                                                                                 |
+| Core rules BR-1/5/6/8/9 (server-enforced, tested)                                                | ✅ Shipped. 569 automated tests + 70 Playwright + adversarial/IDOR audit ([TRACEABILITY](docs/TRACEABILITY.md), [AUDIT](docs/AUDIT.md))                                                                                                                                                                 |
 | Search, map, timeline, reserve, claims, notifications, Demo Controls                             | ✅ Shipped, live on dev and prod                                                                                                                                                                                                                                                                        |
 | Mobile layout, dark mode, fox companion, typeable people count                                   | ✅ Shipped (v1.2). Map on Amazon Location Maps API v2 with a live dark basemap                                                                                                                                                                                                                          |
 | Get me there (walking directions + arrival verdict), group invites (QR ticket, join, calendar)   | ✅ Live on dev and prod (v1.4.0), behind `features.directions` / `features.invites` (`-c features=directions,invites`)                                                                                                                                                                                  |

@@ -182,8 +182,9 @@ export function roomRoutes(ctx: Ctx) {
       await knownRoom(roomId);
       const now = ctx.now();
       if (
-        !(await takeRateToken(ctx.db, user.userId, 'report', now, REPORTS_PER_HOUR, 'hour')) ||
-        !(await takeOnce(ctx.db, user.userId, `report#${roomId}#${kind}`, now, WINDOW_MS[kind]))
+        // Duplicate check first, so a repeat report doesn't use up the hourly allowance.
+        !(await takeOnce(ctx.db, user.userId, `report#${roomId}#${kind}`, now, WINDOW_MS[kind])) ||
+        !(await takeRateToken(ctx.db, user.userId, 'report', now, REPORTS_PER_HOUR, 'hour'))
       ) {
         throw new AppError('RATE_LIMITED', 'You already reported this. Thanks!');
       }

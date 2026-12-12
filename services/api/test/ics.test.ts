@@ -18,6 +18,8 @@ const base = {
 describe('buildIcs (RFC 5545)', () => {
   it('escapes commas, semicolons, backslashes and newlines, and round-trips through a parser', () => {
     expect(escapeText('a,b;c\\d\ne')).toBe('a\\,b\\;c\\\\d\\ne');
+    // A lone CR is a line break too; control and bidi-override characters are dropped.
+    expect(escapeText('a\rb\u202Ec\u0000d\u2028e')).toBe('a\\nbcde');
     const tricky = { ...base, summary: 'Midterm, review; CS\\220\nbring snacks' };
     const ev = new ICAL.Event(
       new ICAL.Component(ICAL.parse(buildIcs(tricky))).getFirstSubcomponent('vevent')!,

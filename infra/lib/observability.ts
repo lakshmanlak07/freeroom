@@ -136,6 +136,13 @@ export class Observability extends Construct {
       props.dlq.metricApproximateNumberOfMessagesVisible({ period, statistic: 'Maximum' }),
       0,
     );
+    // ---- Notifications (alerts, invites, no-show notices): best effort, so only a burst alarms.
+    alarm(
+      'NotificationFailures',
+      'More than 5 notifications failed to send in 5 minutes.',
+      m('NotificationFailures'),
+      5,
+    );
     alarm(
       'SyncDlqNotEmpty',
       'A campus schedule sync failed 3 times in a row and landed in the DLQ.',

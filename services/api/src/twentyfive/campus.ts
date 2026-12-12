@@ -1,3 +1,4 @@
+import { currentTenant } from '../tenantContext';
 /**
  * Building geodata seed (PRD §13.4: 25Live has no reliable coordinates, so buildings come
  * from this hand-curated list for both the mock and the real source).
@@ -87,3 +88,7 @@ export const ENTRANCES: Readonly<Record<string, { main: Entrance; accessible: En
     accessible: { lat: 42.39359, lng: -72.52921, label: 'Marcus Hall accessible entrance' },
   },
 };
+
+/** The door positions above are UMass buildings: another campus sharing a building id gets none. */
+export const entrancesOf = (buildingId: string) =>
+  currentTenant() === 'umass' ? ENTRANCES[buildingId] : undefined;

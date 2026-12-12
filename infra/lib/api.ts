@@ -227,8 +227,11 @@ export class Api extends Construct {
       destinationArn: accessLogs.logGroupArn,
       format: JSON.stringify({
         requestId: '$context.requestId',
-        routeKey: '$context.routeKey',
+        routeKey: '$context.routeKey', // the route template: never the raw path (it can hold invite tokens)
         status: '$context.status',
+        // Who, for abuse investigations: IP and the opaque Cognito sub (no email, no name).
+        sourceIp: '$context.identity.sourceIp',
+        sub: '$context.authorizer.claims.sub',
         latencyMs: '$context.responseLatency',
         integrationError: '$context.integrationErrorMessage',
       }),
