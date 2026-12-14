@@ -2,9 +2,9 @@
  * FreeRoom native apps (iOS + Android): ONE app for every campus (Apple Guideline 4.3 rejects
  * one-app-per-school clones). The app bundles the SPA (webDir) and talks to the production API.
  *
- * server.hostname: the WebView origin is capacitor://app.freeroom.app (iOS) and
- * https://app.freeroom.app (Android), which the API's CORS and the map key allow
- * (infra/lib/fn.ts NATIVE_APP_ORIGINS). Never Capacitor's default localhost origin.
+ * server.hostname: the WebView origin. Placeholder: the API's CORS and the map key do NOT trust
+ * it yet (infra/lib/fn.ts NATIVE_APP_ORIGINS is empty). Before shipping, use a domain we own and
+ * add it there. Never Capacitor's default localhost origin.
  */
 import type { CapacitorConfig } from '@capacitor/cli';
 

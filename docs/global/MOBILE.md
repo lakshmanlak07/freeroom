@@ -7,7 +7,7 @@ Guideline 4.3), so the app opens on "Find your campus" (`/campus`) and remembers
 | | |
 |---|---|
 | App id / bundle id | `app.freeroom` |
-| WebView origin | `capacitor://app.freeroom.app` (iOS), `https://app.freeroom.app` (Android). The API's CORS and the map key allow exactly these; production never trusts `localhost` |
+| WebView origin | Placeholder `app.freeroom.app` in capacitor.config.ts, NOT trusted by the API or map key yet. Before shipping, use a domain we own and add it to `NATIVE_APP_ORIGINS` (infra/lib/fn.ts); production never trusts `localhost` |
 | Campus | picked in the app, sent as `x-freeroom-tenant`; the token's campus must match (BR-11) |
 | Config | `dist/config.json`, generated at build time from the production site's own `config.json` (`scripts/mobile-config.mjs`) |
 | Native extras | local reminders (confirm before the 4 h cutoff, "starts in 10 minutes"), location for "Get me there" (rounded to ~10 m, never stored), haptics, the share sheet for invite links, `freeroom://` links |

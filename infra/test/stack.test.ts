@@ -139,7 +139,7 @@ describe('Api', () => {
     expect(routes.some((r) => r.Properties.RouteKey.startsWith('ANY'))).toBe(false);
   });
 
-  it('throttles the stage; CORS only for localhost in dev and the native apps (the SPA is same-origin via /api)', () => {
+  it('throttles the stage; CORS only for localhost in dev (the SPA is same-origin via /api)', () => {
     dev.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
       DefaultRouteSettings: Match.objectLike({
         ThrottlingBurstLimit: 100,
@@ -148,18 +148,14 @@ describe('Api', () => {
     });
     dev.hasResourceProperties('AWS::ApiGatewayV2::Api', {
       CorsConfiguration: Match.objectLike({
-        AllowOrigins: ['http://localhost:5173', 'https://app.freeroom.app'],
+        AllowOrigins: ['http://localhost:5173'],
       }),
     });
     // prod must never trust a localhost origin (CORS, OAuth redirects, map key referers)
     expect(JSON.stringify(prod.toJSON())).not.toContain('localhost');
-    // FreeRoom Global: prod trusts exactly the native app origins (bearer auth, no cookies)
-    prod.hasResourceProperties('AWS::ApiGatewayV2::Api', {
-      CorsConfiguration: Match.objectLike({
-        AllowOrigins: ['https://app.freeroom.app'],
-        AllowHeaders: Match.arrayWith(['x-freeroom-tenant']),
-      }),
-    });
+    // no unowned native-app hostname is trusted until the apps ship (fn.ts NATIVE_APP_ORIGINS)
+    expect(JSON.stringify(prod.toJSON())).not.toContain('app.freeroom.app');
+    expect(JSON.stringify(dev.toJSON())).not.toContain('app.freeroom.app');
   });
 
   it('CloudFront stamps the viewer host on API requests (campus selection is not spoofable)', () => {

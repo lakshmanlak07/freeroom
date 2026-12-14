@@ -16,16 +16,12 @@ export const devOrigins = (stage: Stage, suffix = '') =>
   stage === 'dev' ? [`http://localhost:5173${suffix}`] : [];
 
 /**
- * The native apps (Capacitor, server.hostname in apps/web/capacitor.config.ts) serve the bundled
- * SPA from these origins and call the API cross-origin. Deliberately NOT Capacitor's default
- * `https://localhost`: prod never trusts a localhost origin. Auth is a bearer token (no cookies),
- * so allowing these adds no ambient authority. `app` is a reserved subdomain, never a campus.
+ * Origins the native apps (Capacitor, server.hostname in apps/web/capacitor.config.ts) call the
+ * API from. EMPTY until the apps ship: trusting a hostname on a domain we don't own would let
+ * whoever registers it call the API and use the map key from a real website. Before shipping,
+ * set server.hostname to a domain we own and list `https://<it>` here (never `localhost`).
  */
-export const NATIVE_APP_HOSTNAME = 'app.freeroom.app';
-export const NATIVE_APP_ORIGINS = [
-  `capacitor://${NATIVE_APP_HOSTNAME}`, // iOS
-  `https://${NATIVE_APP_HOSTNAME}`, // Android
-];
+export const NATIVE_APP_ORIGINS: string[] = [];
 
 export interface FnProps {
   stage: Stage;

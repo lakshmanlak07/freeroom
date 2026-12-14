@@ -139,5 +139,6 @@ non-writable by users (noted for W3).
 4. **Live 25Live data and campus SSO** wait on UMass IT credentials; Bedrock search waits on the
    Anthropic use-case form in the Bedrock console.
 5. PR #1's title still describes only the first commit (market sizing and PRD).
-6. **`app.freeroom.app`** is trusted for CORS and the map key (the native apps). Confirm you own
-   that domain, or remove it until the apps ship.
+6. ~~**`app.freeroom.app`** trusted for CORS and the map key.~~ Resolved: not owned, so removed.
+   Before the native apps ship, pick a domain you own for `server.hostname` and add it to
+   `NATIVE_APP_ORIGINS` (infra/lib/fn.ts).
