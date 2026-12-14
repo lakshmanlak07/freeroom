@@ -4,8 +4,11 @@ import type { AppDeps, Surface } from './app';
 import { cognitoVerifier, secretsManagerPepper } from './auth';
 import { AwsKmsKeyProvider, ContactService } from './contact';
 import { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
+import { withWeeklyCap } from '@freeroom/domain';
 import { makeDb } from './data/db';
+import { ConnectorNotConfigured } from './connectors';
 import { loadInjected } from './sync/syncSchedule';
+import { fallbackTenant } from './tenantContext';
 import { createScheduleSource } from './twentyfive/source';
 
 const env = (name: string) => {
@@ -17,13 +20,21 @@ const env = (name: string) => {
 export async function lambdaDeps(surface: Surface): Promise<AppDeps> {
   const db = makeDb({ table: env('TABLE_NAME') });
   const demo = process.env.DEMO_MODE === 'true';
+  const source = await createScheduleSource({
+    secretArn: process.env.TWENTYFIVE_LIVE_SECRET_ARN,
+    loadInjected: () => loadInjected(db),
+  });
   return {
     db,
     surface,
-    source: await createScheduleSource({
-      secretArn: process.env.TWENTYFIVE_LIVE_SECRET_ARN,
-      loadInjected: () => loadInjected(db),
-    }),
+    source,
+    // ponytail: BR-14 keeps connector credentials with the sync Lambda only, so the API can refresh
+    // on demand for the single-campus tenant alone. Other campuses rely on the 10-minute sync and
+    // fail closed when the cache is too old. Upgrade: invoke the sync Lambda for one room.
+    sourceFor: async (tenantId) => {
+      if (tenantId === fallbackTenant()) return source;
+      throw new ConnectorNotConfigured(tenantId, 'the API holds no connector credentials');
+    },
     verifyIdToken: cognitoVerifier({
       userPoolId: env('COGNITO_USER_POOL_ID'),
       clientId: env('COGNITO_CLIENT_ID'),
@@ -44,7 +55,16 @@ export async function lambdaDeps(surface: Surface): Promise<AppDeps> {
     features: {
       directions: process.env.FEATURE_DIRECTIONS === 'true',
       invites: process.env.FEATURE_INVITES === 'true',
+      checkIn: process.env.FEATURE_CHECKIN === 'true',
+      reports: process.env.FEATURE_REPORTS === 'true',
+      alerts: process.env.FEATURE_ALERTS === 'true',
     },
+    ...(Number(process.env.LAST_MINUTE_MINUTES) > 0 && {
+      lastMinuteMinutes: Number(process.env.LAST_MINUTE_MINUTES),
+    }),
+    ...(Number(process.env.WEEKLY_CAP_MINUTES) > 0 && {
+      limits: withWeeklyCap(Number(process.env.WEEKLY_CAP_MINUTES)),
+    }),
     ...(process.env.FEATURE_DIRECTIONS === 'true' && { router: awsRouter() }),
   };
 }

@@ -4,6 +4,8 @@ import { Navigate, useLocation } from 'react-router';
 import { FullPageSpinner, useAuth } from '@/auth/AuthProvider';
 import { Button, inputClass } from '@/components/ui/button';
 import { useConfig } from '@/config';
+import { useTenant } from '@/lib/tenant';
+import { LegalLinks } from '@/components/LegalLinks';
 
 const DEMO = [
   { id: 'student1', label: 'Student' },
@@ -11,14 +13,22 @@ const DEMO = [
   { id: 'admin1', label: 'Admin' },
 ] as const;
 
-export function BrandPanel({ children }: { children?: React.ReactNode }) {
+export function BrandPanel({
+  children,
+  footer,
+}: {
+  children?: React.ReactNode;
+  /** Defaults to the campus name. */
+  footer?: React.ReactNode;
+}) {
+  const tenant = useTenant();
   return (
     <section className="bg-rail relative flex flex-col justify-between gap-8 px-6 py-8 text-white md:px-12 md:py-14">
       <p className="flex items-center gap-2 text-2xl font-bold tracking-tight">
         <DoorOpen className="size-8" aria-hidden /> FreeRoom
       </p>
       <div className="max-w-md">{children}</div>
-      <p className="hidden text-sm text-white/80 md:block">UMass Amherst · v1</p>
+      <p className="hidden text-sm text-white/80 md:block">{footer ?? tenant.name}</p>
     </section>
   );
 }
@@ -60,6 +70,7 @@ export function LoginPage() {
 
   // Demo site only: one-click sign-in for judges. /demo-logins.json is uploaded to the dev bucket
   // after deploy (never in git, never on prod); without it, fall back to typing the password.
+  // It holds student and faculty only: "Demo as Admin" always asks for the password.
   const quick = async (id: string) => {
     if (mode === 'dev') return run(() => signInDev(id))();
     const email = `${id}@demo.freeroom.test`;
@@ -243,6 +254,7 @@ export function LoginPage() {
               {error}
             </p>
           )}
+          <LegalLinks className="mt-6" />
         </div>
       </main>
     </div>

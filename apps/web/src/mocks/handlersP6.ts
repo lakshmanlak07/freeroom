@@ -4,8 +4,14 @@ import {
   campusDay,
   campusLocalToUtc,
   canApproveClaim,
+  canCheckIn,
   canConfirm,
+  canEndEarly,
+  canExtend,
+  canRunLate,
+  canShrink,
   cutoffAt,
+  earlyEnd,
 } from '@freeroom/domain';
 import type {
   ApproveMode,
@@ -115,7 +121,52 @@ if (mine) {
   });
 }
 
+/** Room alerts (features.alerts): in-memory. */
+const follows = new Set<string>();
+const followKey = (req: Request, roomId: unknown) => `${userOf(req)}|${String(roomId)}`;
+const followBody = (k: string) =>
+  HttpResponse.json({
+    following: follows.has(k),
+    until: follows.has(k) ? new Date(Date.now() + 86_400_000).toISOString() : null,
+  });
+
+/** Room reports (features.reports): in-memory, anonymous. */
+const roomReports: { roomId: string; kind: string; at: string }[] = [];
+
 export const handlersP6 = [
+  http.post('*/calendar-feed', () =>
+    HttpResponse.json({ token: 'mock-feed-token-0000000' }, { status: 201 }),
+  ),
+  http.get('*/rooms/:roomId/follow', ({ request, params }) =>
+    followBody(followKey(request, params.roomId)),
+  ),
+  http.post('*/rooms/:roomId/follow', ({ request, params }) => {
+    follows.add(followKey(request, params.roomId));
+    return followBody(followKey(request, params.roomId));
+  }),
+  http.delete('*/rooms/:roomId/follow', ({ request, params }) => {
+    follows.delete(followKey(request, params.roomId));
+    return followBody(followKey(request, params.roomId));
+  }),
+  http.get('*/rooms/:roomId/reports', ({ params }) => {
+    const mine = roomReports.filter((x) => x.roomId === params.roomId);
+    const kinds = [...new Set(mine.map((x) => x.kind))];
+    return HttpResponse.json({
+      reports: kinds.map((kind) => {
+        const of = mine.filter((x) => x.kind === kind);
+        return { kind, count: of.length, lastAt: of.at(-1)!.at };
+      }),
+    });
+  }),
+  http.post('*/rooms/:roomId/reports', async ({ request, params }) => {
+    const { kind } = (await request.json()) as { kind: string };
+    if (roomReports.some((x) => x.roomId === params.roomId && x.kind === kind)) {
+      return err(429, 'RATE_LIMITED', 'You already reported this. Thanks!');
+    }
+    roomReports.push({ roomId: String(params.roomId), kind, at: new Date().toISOString() });
+    return HttpResponse.json({ ok: true }, { status: 201 });
+  }),
+
   http.post('*/reservations/:id/confirm', async ({ request, params }) => {
     await delay(250);
     const r = db.reservations.find((x) => x.id === params.id);
@@ -134,6 +185,63 @@ export const handlersP6 = [
       releaseReason: null,
     });
   }),
+
+  // Check-in (features.checkIn): the same domain rules as the API; no class re-check in mock mode.
+  ...(['check-in', 'running-late', 'end-early', 'extend', 'shrink'] as const).map((action) =>
+    http.post(`*/reservations/:id/${action}`, async ({ request, params }) => {
+      await delay(250);
+      const r = db.reservations.find((x) => x.id === params.id);
+      if (!r) return err(404, 'NOT_FOUND', 'Reservation not found');
+      if (r.ownerId !== userOf(request)) return err(403, 'FORBIDDEN', 'Only the owner can do this');
+      const now = new Date();
+      const live = {
+        status: r.status,
+        start: new Date(r.start),
+        end: new Date(r.end),
+        checkedInAt: r.checkedInAt ?? null,
+      };
+      const newEnd =
+        action === 'extend' || action === 'shrink'
+          ? new Date(((await request.json()) as { end: string }).end)
+          : now;
+      const v =
+        action === 'check-in'
+          ? canCheckIn(live, now)
+          : action === 'running-late'
+            ? canRunLate(live, now)
+            : action === 'end-early'
+              ? canEndEarly(live, now)
+              : action === 'shrink'
+                ? canShrink(live, newEnd, now)
+                : canExtend(live, newEnd, now, 180);
+      if (!v.ok) return err(409, v.code, v.code);
+      if (action === 'extend') {
+        const taken = db.reservations.some(
+          (x) =>
+            x !== r &&
+            x.roomId === r.roomId &&
+            (x.status === 'CONFIRMED' || x.status === 'PENDING_CONFIRMATION') &&
+            x.start < newEnd.toISOString() &&
+            r.end < x.end,
+        );
+        if (taken) return err(409, 'SLOT_TAKEN', 'That time is already reserved');
+        r.end = newEnd.toISOString();
+      } else if (action === 'shrink') r.end = newEnd.toISOString();
+      else if (action === 'check-in') r.checkedInAt = now.toISOString();
+      else if (action === 'running-late') r.runningLate = true;
+      else {
+        r.end = earlyEnd(now).toISOString();
+        r.status = 'COMPLETED';
+      }
+      return HttpResponse.json({
+        ...r,
+        ownerAlias: alias(r.ownerId),
+        isMine: true,
+        claimable: false,
+        releaseReason: null,
+      });
+    }),
+  ),
 
   http.delete('*/reservations/:id', async ({ request, params }) => {
     await delay(250);

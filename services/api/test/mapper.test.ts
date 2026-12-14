@@ -42,7 +42,7 @@ describe('mapper', () => {
       name: 'LGRT 0101',
       capacity: 40,
       equipment: ['projector', 'whiteboard'],
-      twentyFiveLiveId: 1,
+      sourceId: '1',
     });
   });
 

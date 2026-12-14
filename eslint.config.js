@@ -11,6 +11,9 @@ export default tseslint.config(
       '**/coverage/**',
       '**/cdk.out/**',
       '**/node_modules/**',
+      // Capacitor native projects (Xcode/Gradle-managed; their public/ is a copy of dist)
+      'apps/web/android/**',
+      'apps/web/ios/**',
     ],
   },
   js.configs.recommended,
@@ -32,6 +35,36 @@ export default tseslint.config(
         },
       ],
     },
+  },
+  {
+    // FreeRoom Global BR-10: campus time in the API is always the tenant's (src/tenantTime.ts).
+    files: ['services/api/src/**/*.ts'],
+    ignores: ['services/api/src/tenantTime.ts', 'services/api/src/tenantContext.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@freeroom/domain',
+              importNames: [
+                'CAMPUS_TZ',
+                'campusDay',
+                'formatCampus',
+                'campusDayStart',
+                'campusDaysOf',
+                'campusLocalToUtc',
+              ],
+              message: "Use the tenant-bound helpers from 'src/tenantTime' (BR-10).",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['apps/web/public/sw.js'],
+    languageOptions: { globals: { ...globals.serviceworker } },
   },
   {
     files: ['apps/web/**/*.{ts,tsx}'],

@@ -6,7 +6,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import ICAL from 'ical.js';
-import { campusDay, campusIso, login } from '../helpers';
+import { campusDay, campusIso, login, signIn } from '../helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -92,8 +92,7 @@ test('friend: opens the link signed out → Join → signs in → is joined', as
   await expect(page.getByRole('article', { name: /^Ticket:/ })).toBeVisible();
   await page.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(page).toHaveURL(/\/login/);
-  await page.getByLabel('Dev user id').fill(FRIEND.id);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await signIn(page, FRIEND);
   await expect(page).toHaveURL(new RegExp(path));
   await expect(page.getByText('You’re in!')).toBeVisible();
   await page.context().close();

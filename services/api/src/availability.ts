@@ -1,6 +1,6 @@
 /** Room busy-ness for search/status chips (F1). */
 import {
-  ACTIVE_RESERVATION_STATUSES,
+  ROOM_HOLDING_STATUSES,
   addDays,
   isClaimable,
   overlaps,
@@ -11,6 +11,7 @@ import type { RoomStatus } from '@freeroom/shared';
 import { mapLimit, type Db } from './data/db';
 import { asInterval, listRoomReservations, type ReservationRecord } from './data/reservations';
 import { getRoomDay } from './data/schedule';
+import { tenantPrefix } from './data/keys';
 
 export interface Busy {
   classes: ClassEvent[];
@@ -29,7 +30,7 @@ async function loadRoom(db: Db, roomId: string, days: readonly string[]): Promis
   ]);
   return {
     classes: dayData.flatMap((d) => d.classes),
-    reservations: reservations.filter((r) => ACTIVE_RESERVATION_STATUSES.includes(r.status)),
+    reservations: reservations.filter((r) => ROOM_HOLDING_STATUSES.includes(r.status)),
   };
 }
 
@@ -40,7 +41,7 @@ export async function loadBusy(
   nowMs: number,
 ) {
   const entries = await mapLimit(roomIds, 16, async (roomId) => {
-    const key = `${db.table}|${roomId}|${days.join(',')}`;
+    const key = `${db.table}|${tenantPrefix()}|${roomId}|${days.join(',')}`;
     let hit = cache.get(key);
     if (!hit || nowMs - hit.at >= CACHE_MS) {
       hit = { at: nowMs, value: loadRoom(db, roomId, days) };

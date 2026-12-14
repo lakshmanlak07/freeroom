@@ -47,6 +47,16 @@ export function suppressNag(stack: Stack) {
       );
   }
 
+  // ---- Connector credentials (BR-14): one secret per campus, named by tenant id.
+  const stage = stack.stackName.endsWith('prod') ? 'prod' : 'dev';
+  ack(
+    'Async/SyncFn/ServiceRole/DefaultPolicy',
+    IAM5(
+      `arn:<AWS::Partition>:secretsmanager:${region}:${account}:secret:freeroom/${stage}/connector/*`,
+    ),
+    'The sync function reads the connector secret of whichever campus it is syncing. Campuses are added at run time, so the grant is the freeroom/<stage>/connector/ prefix. Only the sync role has it; the API roles have no Secrets Manager access to this prefix.',
+  );
+
   // ---- CDK-managed asset deployment (S3 → site bucket + CloudFront invalidation).
   for (const child of stack.node.children) {
     if (!child.node.id.startsWith('Custom::CDKBucketDeployment')) continue;
@@ -126,6 +136,13 @@ export function suppressNag(stack: Stack) {
       'Intentionally public: knowing a 128-bit random token is the capability. Returns aliases, room and time only (never ids or contact, BR-5); unknown/revoked/expired tokens are an identical 404; throttled by the stage and the WAF rate rule in prod.',
     );
   }
+
+  // Calendar subscription feed (features.invites): calendar apps cannot send a sign-in token.
+  ack(
+    'Api/Http/GET--calendar-feeds--{token}--feed.ics',
+    'AwsSolutions-APIG4',
+    'Intentionally public: knowing the random feed token is the capability, and the owner can revoke it. Returns rooms and times of that one user only (never ids, names or contact, BR-5); unknown or revoked tokens get the same error; throttled by the stage and the WAF rate rule in prod.',
+  );
 
   // ---- Edge / web
   ack(

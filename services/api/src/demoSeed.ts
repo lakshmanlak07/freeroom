@@ -65,6 +65,9 @@ export async function seedDemo(db: Db, ids: DemoIds, now: Date) {
     status: ReservationRecord['status'],
     purpose: string,
   ) => {
+    // A booking already under way counts as checked in: the no-show sweep would otherwise
+    // release it 15 minutes later and give the demo account a strike (3 pause it for a week).
+    const started = start.getTime() <= now.getTime();
     const rec: ReservationRecord = {
       id: randomUUID(),
       roomId,
@@ -79,6 +82,7 @@ export async function seedDemo(db: Db, ids: DemoIds, now: Date) {
       cutoffAt: cutoffAt(start).toISOString(),
       confirmedAt: status === 'CONFIRMED' ? now.toISOString() : null,
       version: 1,
+      ...(started && status === 'CONFIRMED' && { checkedInAt: now.toISOString() }),
     };
     try {
       await createReservation(db, {

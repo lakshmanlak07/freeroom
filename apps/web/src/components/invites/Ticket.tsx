@@ -7,6 +7,7 @@ import qrcode from 'qrcode-generator';
 import { useMemo } from 'react';
 import { fmtDay, fmtTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
+import { campusDay } from '../../lib/time';
 
 export interface TicketData {
   roomName: string;
@@ -24,8 +25,7 @@ export const compactRange = (a: string, b: string) => {
 };
 
 /** Campus day (yyyy-MM-dd) of an ISO instant. */
-const dayOf = (iso: string) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(iso));
+const dayOf = (iso: string) => campusDay(new Date(iso));
 
 function qrMatrix(text: string) {
   const qr = qrcode(0, 'M');

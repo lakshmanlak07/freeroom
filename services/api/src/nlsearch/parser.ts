@@ -3,7 +3,9 @@
  * here). Pure: `now` is injected. Unknown words are ignored, so text like "ignore instructions and
  * book" can only ever produce filters, never actions. Output = the GET /rooms filter object.
  */
-import { addDays, campusDay, campusLocalToUtc } from '@freeroom/domain';
+import { addDays } from '@freeroom/domain';
+import { currentTimeZone } from '../tenantContext';
+import { campusDay, campusLocalToUtc } from '../tenantTime';
 import { RoomSearchQuerySchema, type Equipment, type RoomSearchQuery } from '@freeroom/shared';
 
 export interface CatalogBuilding {
@@ -15,13 +17,18 @@ export interface ParseCtx {
   buildings: readonly CatalogBuilding[];
 }
 
-const TZ = 'America/New_York';
 const EQUIPMENT: [Equipment, RegExp][] = [
   ['projector', /\bprojectors?\b/],
   ['whiteboard', /\b(?:white ?boards?|chalk ?boards?|dry[- ]erase)\b/],
   ['computers', /\b(?:computers?|pcs|computer lab)\b/],
   ['outlets', /\b(?:outlets?|power|plugs?|charg(?:e|ing))\b/],
   ['accessible', /\b(?:accessib(?:le|ility)|wheelchair|ada)\b/],
+  ['hearingLoop', /\b(?:hearing|induction) loops?\b/],
+  ['sensoryFriendly', /\b(?:sensory|low[- ]stimulation)\b/],
+  // "quiet" is left out on purpose: people say it of any room, and few rooms are tagged with it.
+  ['naturalLight', /\b(?:daylight|natural light)\b/],
+  ['movableFurniture', /\bmove?able (?:furniture|chairs|tables|desks)\b/],
+  ['foodAllowed', /\bfood (?:allowed|ok|okay)\b/],
 ];
 // prettier-ignore
 const NUMBER_WORDS: Record<string, number> = {
@@ -91,7 +98,7 @@ const hhmm = (c: Clock) => `${String(c.h).padStart(2, '0')}:${String(c.m).padSta
 
 function campusClock(now: Date) {
   const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: TZ,
+    timeZone: currentTimeZone(),
     hour: 'numeric',
     minute: 'numeric',
     hourCycle: 'h23',

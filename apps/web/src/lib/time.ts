@@ -1,10 +1,32 @@
-/** Campus-time helpers for the UI. All math is on real instants; display is America/New_York. */
-import { addDays, campusDay, campusLocalToUtc, formatCampus } from '@freeroom/domain';
+/**
+ * Campus-time helpers for the UI. All math is on real instants; display is in the campus's own
+ * time zone (FreeRoom Global BR-10), set once at boot from GET /tenant (lib/tenant.ts).
+ */
+import * as domain from '@freeroom/domain';
+import { addDays } from '@freeroom/domain';
 import { useEffect, useState } from 'react';
 
-export { addDays, campusDay, campusLocalToUtc, formatCampus };
+let campusTz = 'America/New_York';
+let hour12 = true;
 
-export const fmtTime = (d: Date | string) => formatCampus(new Date(d), 'h:mm a');
+/** Set by loadTenant() before the first render. 12h/24h follows the campus locale. */
+export function setCampusTime(timeZone: string, locale: string) {
+  campusTz = timeZone;
+  try {
+    const hc = new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions().hourCycle;
+    hour12 = hc === 'h12' || hc === 'h11';
+  } catch {
+    hour12 = true;
+  }
+}
+export const campusTimeZone = () => campusTz;
+
+export { addDays };
+export const campusDay = (d: Date) => domain.campusDay(d, campusTz);
+export const campusLocalToUtc = (local: string) => domain.campusLocalToUtc(local, campusTz);
+export const formatCampus = (d: Date, pattern: string) => domain.formatCampus(d, pattern, campusTz);
+
+export const fmtTime = (d: Date | string) => formatCampus(new Date(d), hour12 ? 'h:mm a' : 'HH:mm');
 export const fmtRange = (a: Date | string, b: Date | string) => `${fmtTime(a)} – ${fmtTime(b)}`;
 export const fmtDay = (day: string) =>
   formatCampus(campusLocalToUtc(`${day}T12:00`), 'EEEE, MMM d');

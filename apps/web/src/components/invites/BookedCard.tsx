@@ -15,6 +15,7 @@ import { studySession } from '@/lib/calendar';
 import { fmtDay, fmtRange } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { CalendarMenu } from './CalendarMenu';
+import { campusDay } from '../../lib/time';
 
 const InviteSheet = lazy(() => import('./InviteSheet'));
 
@@ -54,9 +55,7 @@ export function BookedCard({
   const invites = useFeature('invites');
   const directions = useFeature('directions');
   const [inviting, setInviting] = useState(false);
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(
-    new Date(r.start),
-  );
+  const day = campusDay(new Date(r.start));
   const big = 'h-auto min-h-14 w-full justify-start gap-3 rounded-2xl px-4 py-3 text-base';
 
   return (

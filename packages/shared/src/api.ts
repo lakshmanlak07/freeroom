@@ -7,6 +7,7 @@ import {
   ApproveModeSchema,
   ClaimStatusSchema,
   EquipmentSchema,
+  RoomTypeSchema,
   ReleaseReasonSchema,
   ReservationEventTypeSchema,
   ReservationStatusSchema,
@@ -24,7 +25,14 @@ const SafeText = (max: number) =>
     .string()
     .trim()
     .max(max)
-    .refine((s) => !/[<>]/.test(s), 'HTML is not allowed');
+    .refine((s) => !/[<>]/.test(s), 'HTML is not allowed')
+    // Control, line-separator and bidi-override characters let text fake extra lines or reverse
+    // what a notification appears to say. Plain line breaks (text boxes) stay allowed.
+    .refine(
+      // eslint-disable-next-line no-control-regex -- matching control characters is the point
+      (s) => !/[\u0000-\u0009\u000b-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(s),
+      'Text contains characters that are not allowed',
+    );
 
 // ---------- Auth / profile ----------
 export const ContactSchema = z
@@ -98,6 +106,7 @@ export const RoomSchema = z.object({
   name: z.string(),
   capacity: z.number().int(),
   equipment: z.array(EquipmentSchema),
+  type: RoomTypeSchema.optional(),
   lat: z.number(),
   lng: z.number(),
 });
@@ -119,12 +128,15 @@ export const RoomSearchQuerySchema = z.object({
   building: Id.optional(),
   minCapacity: z.coerce.number().int().min(1).optional(),
   equipment: csv(EquipmentSchema).optional(),
+  type: RoomTypeSchema.optional(),
   freeFrom: IsoDateTime.optional(),
   freeTo: IsoDateTime.optional(),
   freeNow: z
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .optional(),
+  /** Only rooms that are free at the asked time and stay free at least this long. */
+  minFreeMinutes: z.coerce.number().int().min(15).max(480).optional(),
   sort: z.enum(['soonestFree', 'longestFree', 'capacity', 'distance']).optional(),
 });
 export type RoomSearchQuery = z.infer<typeof RoomSearchQuerySchema>;
@@ -177,6 +189,8 @@ export const ReservationItemSchema = z.object({
   ownerAlias: z.string(),
   isMine: z.boolean(),
   claimable: z.boolean(),
+  /** People here now (features.checkIn): the checked-in group's size while in progress. */
+  peopleHere: z.number().int().optional(),
 });
 export type ReservationItem = z.infer<typeof ReservationItemSchema>;
 
@@ -203,12 +217,17 @@ export const ReservationDetailSchema = ReservationItemSchema.omit({ kind: true }
   confirmedAt: IsoDateTime.nullable(),
   createdAt: IsoDateTime,
   releaseReason: ReleaseReasonSchema.nullable(),
+  /** Check-in (features.checkIn): when someone checked in, and whether "running late" was used. */
+  checkedInAt: IsoDateTime.nullable().optional(),
+  runningLate: z.boolean().optional(),
 });
 export type ReservationDetail = z.infer<typeof ReservationDetailSchema>;
 
 /** GET /reservations/:id: full detail for owner/claimants/admin, public item for everyone else. */
 export const ReservationResponseSchema = z.union([ReservationDetailSchema, ReservationItemSchema]);
 export type ReservationResponse = z.infer<typeof ReservationResponseSchema>;
+
+export const ExtendReservationRequestSchema = z.object({ end: IsoDateTime });
 
 export const MyReservationsQuerySchema = z.object({
   scope: z.enum(['upcoming', 'past']).default('upcoming'),
@@ -296,6 +315,8 @@ export const NotificationSchema = z.object({
   id: Id,
   type: z.string(),
   reservationId: Id.nullable(),
+  /** Room alerts: the room that freed up. */
+  roomId: Id.optional(),
   title: z.string(),
   body: z.string(),
   read: z.boolean(),
@@ -406,6 +427,10 @@ export const InviteCreateResponseSchema = z.object({
 });
 export type InviteCreateResponse = z.infer<typeof InviteCreateResponseSchema>;
 
+/** POST /calendar-feed: the secret part of my calendar subscription link. */
+export const CalendarFeedResponseSchema = z.object({ token: z.string() });
+export type CalendarFeedResponse = z.infer<typeof CalendarFeedResponseSchema>;
+
 /** GET /invites/:token — public and safe: aliases, room, time; never ids or contact (BR-5). */
 export const InvitePreviewSchema = z.object({
   roomId: Id,
@@ -429,3 +454,22 @@ export const InvitePreviewSchema = z.object({
 export type InvitePreview = z.infer<typeof InvitePreviewSchema>;
 
 export type MyReservation = MyReservationsResponse['reservations'][number];
+
+// ---------- Room reports (features.reports): anonymous "really free?" + problem reports ----------
+export const RoomReportKindSchema = z.enum(['OCCUPIED', 'LOCKED', 'BROKEN', 'DIRTY']);
+export type RoomReportKind = z.infer<typeof RoomReportKindSchema>;
+export const CreateRoomReportRequestSchema = z.object({ kind: RoomReportKindSchema });
+/** Counts only. A report never says who made it. */
+export const RoomReportsResponseSchema = z.object({
+  reports: z.array(
+    z.object({ kind: RoomReportKindSchema, count: z.number().int(), lastAt: IsoDateTime }),
+  ),
+});
+export type RoomReportsResponse = z.infer<typeof RoomReportsResponseSchema>;
+
+// ---------- Room alerts (features.alerts): "tell me when this room frees up" ----------
+export const RoomFollowResponseSchema = z.object({
+  following: z.boolean(),
+  until: IsoDateTime.nullable(),
+});
+export type RoomFollowResponse = z.infer<typeof RoomFollowResponseSchema>;

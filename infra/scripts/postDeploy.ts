@@ -38,6 +38,9 @@ const o = JSON.parse(readFileSync(`cdk-outputs.${stage}.json`, 'utf8'))[
 ] as Record<string, string>;
 const region = o.Region ?? 'us-east-2';
 
+// Single-campus mode, like the Lambdas (infra/lib/fn.ts): users and demo data belong to UMass.
+process.env.TENANT_FALLBACK ??= 'umass';
+
 // 1. First sync (catalog + 14 days of classes + class slot locks).
 const lambda = new LambdaClient({ region });
 const r = await lambda.send(
@@ -45,9 +48,7 @@ const r = await lambda.send(
 );
 const payload = JSON.parse(new TextDecoder().decode(r.Payload ?? new Uint8Array()) || '{}');
 if (r.FunctionError) throw new Error(`First sync failed: ${JSON.stringify(payload)}`);
-console.log(
-  `First sync: ${payload.status} ${JSON.stringify(payload.counts)} in ${payload.durationMs} ms`,
-);
+console.log(`First sync: ${JSON.stringify(payload)}`);
 
 // 2. Test users. Smoke users exist in every stage so the Playwright smoke can run against prod.
 const SMOKE_USERS: UserProfile[] = [

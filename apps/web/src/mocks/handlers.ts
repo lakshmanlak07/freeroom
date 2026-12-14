@@ -12,6 +12,7 @@ import {
   initialStatusOnCreate,
   isClaimable,
   overlaps,
+  roomTypeOf,
   toReservationItem,
   validateReservationRequest,
 } from '@freeroom/domain';
@@ -53,6 +54,8 @@ function detail(r: MockReservation, viewer: string, now: Date): ReservationDetai
     confirmedAt: r.confirmedAt,
     createdAt: r.createdAt,
     releaseReason: null,
+    checkedInAt: r.checkedInAt ?? null,
+    ...(r.runningLate ? { runningLate: true } : {}),
   };
 }
 
@@ -137,11 +140,14 @@ export const handlers = [
       (r) =>
         (!q.get('building') || r.buildingId === q.get('building')) &&
         r.capacity >= Number(q.get('minCapacity') ?? 0) &&
+        (!q.get('type') || roomTypeOf(r) === q.get('type')) &&
         equipment.every((e) => r.equipment.includes(e as never)),
     ).map((r) => ({ ...r, ...statusAt(r.roomId, t, now) }));
     if (q.get('freeNow') === 'true') rooms = rooms.filter((r) => r.status === 'FREE');
     if (until) rooms = rooms.filter((r) => !busyDuring(r.roomId, t, until));
     const free = (x: { freeUntil: string | null }) => (x.freeUntil ? Date.parse(x.freeUntil) : 0);
+    const need = Number(q.get('minFreeMinutes') ?? 0) * 60_000;
+    if (need) rooms = rooms.filter((r) => r.status === 'FREE' && free(r) - t.getTime() >= need);
     const sort = q.get('sort') ?? 'soonestFree';
     rooms.sort((a, b) =>
       sort === 'capacity'

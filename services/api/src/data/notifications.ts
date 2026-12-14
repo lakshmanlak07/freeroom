@@ -1,7 +1,14 @@
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
-import { PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+  TransactWriteCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
 import type { AlternativeRoom, Notification } from '@freeroom/shared';
 import { AppError } from '../errors';
+import { metric } from '../metrics';
 import { queryAll, ttlFrom, type Db, type Item } from './db';
 import { keys } from './keys';
 
@@ -11,6 +18,7 @@ export interface NotificationDraft {
   notifId: string;
   type: string;
   reservationId: string | null;
+  roomId?: string;
   title: string;
   body: string;
   createdAt: string;
@@ -43,6 +51,7 @@ const toNotification = (i: Item): Notification => ({
   id: i.notifId as string,
   type: i.type as string,
   reservationId: (i.reservationId as string | null) ?? null,
+  ...(i.roomId ? { roomId: i.roomId as string } : {}),
   title: i.title as string,
   body: i.body as string,
   read: i.read as boolean,
@@ -122,4 +131,90 @@ export async function markRead(db: Db, userId: string, ids: readonly string[] | 
     }
   }
   return updated;
+}
+
+// ---------- Room alerts (features.alerts, FEATURE_BACKLOG 14) ----------
+export const FOLLOW_HOURS = 24;
+export const MAX_FOLLOWS = 10;
+
+/** Until when this user is watching the room, or null. */
+export async function getFollow(db: Db, userId: string, roomId: string, now: Date) {
+  const r = await db.doc.send(
+    new GetCommand({ TableName: db.table, Key: keys.followRef(userId, roomId) }),
+  );
+  const until = r.Item?.until as string | undefined;
+  return until && until > now.toISOString() ? until : null;
+}
+
+/** Watch a room for 24 hours, or stop. Two items in one transaction: by room, and by user. */
+export async function setFollow(db: Db, userId: string, roomId: string, now: Date, on: boolean) {
+  const Keys = [keys.roomFollower(roomId, userId), keys.followRef(userId, roomId)];
+  if (!on) {
+    await db.doc.send(
+      new TransactWriteCommand({
+        TransactItems: Keys.map((Key) => ({ Delete: { TableName: db.table, Key } })),
+      }),
+    );
+    return null;
+  }
+  // ponytail: count, then write. Two requests at once can leave 11; make it a counter if abused.
+  const mine = await queryAll(db, {
+    KeyConditionExpression: 'PK = :p AND begins_with(SK, :f)',
+    ExpressionAttributeValues: { ':p': keys.userPk(userId), ':f': keys.followRefPrefix },
+  });
+  const others = mine.filter((i) => i.roomId !== roomId && (i.until as string) > now.toISOString());
+  if (others.length >= MAX_FOLLOWS) {
+    throw new AppError('QUOTA_EXCEEDED', `You can watch at most ${MAX_FOLLOWS} rooms at a time`, {
+      maxFollows: MAX_FOLLOWS,
+    });
+  }
+  const untilDate = new Date(now.getTime() + FOLLOW_HOURS * 3_600_000);
+  const until = untilDate.toISOString();
+  await db.doc.send(
+    new TransactWriteCommand({
+      TransactItems: Keys.map((Key) => ({
+        Put: {
+          TableName: db.table,
+          Item: { ...Key, userId, roomId, until, ttl: ttlFrom(untilDate, 1) },
+        },
+      })),
+    }),
+  );
+  return until;
+}
+
+/**
+ * Tell the people watching a room that a booking gave time back (cancelled, released, ended early
+ * or shortened). Called after that write succeeded. Best effort: a failure here must not fail the
+ * write, so it is counted and dropped. In-app only, never email. Never told: the booking's owner.
+ */
+export async function notifyFollowers(
+  db: Db,
+  rec: { id: string; roomId: string; ownerId: string; end: string },
+  now: Date,
+) {
+  const nowIso = now.toISOString();
+  if (rec.end <= nowIso) return;
+  try {
+    const followers = await queryAll(db, {
+      KeyConditionExpression: 'PK = :p',
+      ExpressionAttributeValues: { ':p': keys.roomFollowersPk(rec.roomId) },
+    });
+    for (const f of followers) {
+      if (f.userId === rec.ownerId || (f.until as string) <= nowIso) continue;
+      await putNotification(db, {
+        userId: f.userId as string,
+        // Per booking and hour: repeated shrinks of one booking alert each watcher once.
+        notifId: `${nowIso.slice(0, 13)}:00:00.000Z#freed-${rec.id}`,
+        type: 'room.freed',
+        reservationId: null,
+        roomId: rec.roomId,
+        title: 'A room you are watching opened up',
+        body: `${rec.roomId.replace(/-/g, ' ')} has free time now. Open it to check and book.`,
+        createdAt: nowIso,
+      });
+    }
+  } catch {
+    metric('NotificationFailures');
+  }
 }

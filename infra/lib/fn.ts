@@ -15,6 +15,14 @@ export type Stage = 'dev' | 'prod';
 export const devOrigins = (stage: Stage, suffix = '') =>
   stage === 'dev' ? [`http://localhost:5173${suffix}`] : [];
 
+/**
+ * Origins the native apps (Capacitor, server.hostname in apps/web/capacitor.config.ts) call the
+ * API from. EMPTY until the apps ship: trusting a hostname on a domain we don't own would let
+ * whoever registers it call the API and use the map key from a real website. Before shipping,
+ * set server.hostname to a domain we own and list `https://<it>` here (never `localhost`).
+ */
+export const NATIVE_APP_ORIGINS: string[] = [];
+
 export interface FnProps {
   stage: Stage;
   /** File under services/api/src exporting `handler`. */
@@ -42,7 +50,12 @@ export function apiFn(scope: Construct, id: string, p: FnProps): NodejsFunction 
     projectRoot: ROOT,
     depsLockFilePath: join(ROOT, 'pnpm-lock.yaml'),
     logGroup,
-    environment: { NODE_OPTIONS: '--enable-source-maps', ...p.environment },
+    environment: {
+      NODE_OPTIONS: '--enable-source-maps',
+      // FreeRoom Global: single-campus mode until the tenant claim + directory go live.
+      TENANT_FALLBACK: 'umass',
+      ...p.environment,
+    },
     bundling: {
       format: OutputFormat.ESM,
       target: 'node24',
@@ -60,6 +73,13 @@ export const READ = ['GetItem', 'BatchGetItem', 'Query', 'ConditionCheckItem'];
 export const WRITE = ['PutItem', 'UpdateItem', 'DeleteItem', 'BatchWriteItem'];
 
 /**
+ * FreeRoom Global BR-11: keys.ts prefixes every tenant partition with `T#{tenant}#`, so a grant on
+ * `ROOM#*` must also match `T#umass#ROOM#*`. The unprefixed form stays for global partitions and
+ * for v1 items until the UMass migration is verified.
+ */
+const tenantScoped = (key: string) => [key, `T#*#${key}`];
+
+/**
  * Least-privilege table access: only the listed actions, only on items/index partitions whose
  * partition key matches one of `leadingKeys` (dynamodb:LeadingKeys).
  */
@@ -73,7 +93,9 @@ export function grantTable(
     new PolicyStatement({
       actions: actions.map((a) => `dynamodb:${a}`),
       resources: [table.tableArn, `${table.tableArn}/index/*`],
-      conditions: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': leadingKeys } },
+      conditions: {
+        'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': leadingKeys.flatMap(tenantScoped) },
+      },
     }),
   );
 }

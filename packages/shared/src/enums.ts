@@ -13,7 +13,7 @@ export const ReservationStatusSchema = z.enum([
 ]);
 export type ReservationStatus = z.infer<typeof ReservationStatusSchema>;
 
-export const ReleaseReasonSchema = z.enum(['UNCONFIRMED', 'CLASS_CONFLICT', 'ADMIN']);
+export const ReleaseReasonSchema = z.enum(['UNCONFIRMED', 'CLASS_CONFLICT', 'ADMIN', 'NO_SHOW']);
 export type ReleaseReason = z.infer<typeof ReleaseReasonSchema>;
 
 export const ClaimStatusSchema = z.enum(['PENDING', 'APPROVED', 'DENIED', 'EXPIRED', 'WITHDRAWN']);
@@ -38,6 +38,12 @@ export const ReservationEventTypeSchema = z.enum([
   'CONFLICTED',
   'ATTENDEE_JOINED',
   'ATTENDEE_LEFT',
+  // Check-in (feature flag `features.checkIn`)
+  'CHECKED_IN',
+  'RUNNING_LATE',
+  'ENDED_EARLY',
+  'EXTENDED',
+  'SHORTENED',
 ]);
 export type ReservationEventType = z.infer<typeof ReservationEventTypeSchema>;
 
@@ -47,8 +53,19 @@ export const EquipmentSchema = z.enum([
   'computers',
   'outlets',
   'accessible',
+  'hearingLoop',
+  'sensoryFriendly',
+  // Richer room details (FEATURE_BACKLOG 21)
+  'quiet',
+  'naturalLight',
+  'movableFurniture',
+  'foodAllowed',
 ]);
 export type Equipment = z.infer<typeof EquipmentSchema>;
+
+/** Room type filter (FEATURE_BACKLOG 22). */
+export const RoomTypeSchema = z.enum(['classroom', 'lectureHall', 'computerLab']);
+export type RoomType = z.infer<typeof RoomTypeSchema>;
 
 /** Status chip shown in search results (F1). */
 export const RoomStatusSchema = z.enum([

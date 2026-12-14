@@ -8,10 +8,12 @@ import { unmarshall } from '@aws-sdk/util-dynamodb';
 import type { AlternativeRoom } from '@freeroom/shared';
 import type { ContactService } from '../contact';
 import type { Db, Item } from '../data/db';
+import { tenantOfPk } from '../data/keys';
 import { putNotification, type NotificationDraft } from '../data/notifications';
 import { getPrivate } from '../data/users';
 import type { Logger } from '../logger';
 import { metric } from '../metrics';
+import { fallbackTenant, withTenant } from '../tenantContext';
 
 export interface ChangeRecord {
   eventName?: 'INSERT' | 'MODIFY' | 'REMOVE';
@@ -86,6 +88,13 @@ function template(e: Item): Template | null {
           type: 'reservation.auto_released',
           title: 'Reservation auto-released',
           body: 'It was not confirmed before the 4-hour cutoff, so the room was freed.',
+        };
+      }
+      if (e.reason === 'NO_SHOW') {
+        return {
+          type: 'reservation.auto_released',
+          title: 'Reservation released',
+          body: 'Nobody checked in after the start time, so the room was freed for others.',
         };
       }
       if (e.reason === 'CLASS_CONFLICT') {
@@ -175,7 +184,22 @@ export async function onChange(deps: OnChangeDeps, records: ChangeRecord[]): Pro
         reservationId: r.newImage.reservationId,
       });
   }
-  for (const draft of records.flatMap(mapRecord)) {
+  for (const r of records) {
+    // FreeRoom Global: each stream record carries its tenant in its key (T#{tenant}#…). A
+    // record without one is from before the migration and belongs to the fallback tenant.
+    const tenant = tenantOfPk(r.newImage?.PK ?? r.oldImage?.PK) ?? fallbackTenant();
+    if (!tenant) {
+      deps.log.warn('notify.no_tenant', { eventType: r.newImage?.type });
+      continue;
+    }
+    created += await withTenant(tenant, () => deliver(deps, mapRecord(r)));
+  }
+  return created;
+}
+
+async function deliver(deps: OnChangeDeps, drafts: NotificationDraft[]): Promise<number> {
+  let created = 0;
+  for (const draft of drafts) {
     if (!(await putNotification(deps.db, draft))) continue; // duplicate delivery
     created++;
     if (deps.sendEmail && deps.contacts) {

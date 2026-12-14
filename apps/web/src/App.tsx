@@ -10,6 +10,9 @@ import { NotificationsPage } from './pages/NotificationsPage';
 const MapPage = lazy(() => import('./pages/MapPage'));
 // Group invites: public page (works signed out), loaded only when someone opens a link.
 const InvitePage = lazy(() => import('./pages/InvitePage'));
+// Door display and printable poster: public, opened on a tablet or printed, so loaded on demand.
+const DoorPage = lazy(() => import('./pages/DoorPage'));
+const PosterPage = lazy(() => import('./pages/DoorPage').then((m) => ({ default: m.PosterPage })));
 import { RequireAuth } from './auth/AuthProvider';
 import { AppShell } from './components/AppShell';
 import { RouteError } from './components/ErrorBoundary';
@@ -18,11 +21,48 @@ import { RegisterPage } from './pages/RegisterPage';
 import { RoomPage } from './pages/RoomPage';
 import { SearchPage } from './pages/SearchPage';
 import { NotFoundPage } from './pages/SimplePages';
+import { CampusPage } from './pages/CampusPage';
+import { PrivacyPage, SupportPage, TermsPage } from './pages/LegalPages';
+import { RequireCampus } from './components/RequireCampus';
+import { useConfig } from './config';
+
+/** Demo controls exist only on demo deployments; production shows Not Found. */
+function DemoOnly() {
+  return useConfig().demoMode ? <DemoPage /> : <NotFoundPage />;
+}
 
 export const router = createBrowserRouter([
-  { path: '/welcome', element: <LandingPage />, errorElement: <RouteError /> },
-  { path: '/login', element: <LoginPage />, errorElement: <RouteError /> },
-  { path: '/register', element: <RegisterPage />, errorElement: <RouteError /> },
+  { path: '/campus', element: <CampusPage />, errorElement: <RouteError /> },
+  { path: '/privacy', element: <PrivacyPage />, errorElement: <RouteError /> },
+  { path: '/terms', element: <TermsPage />, errorElement: <RouteError /> },
+  { path: '/support', element: <SupportPage />, errorElement: <RouteError /> },
+  {
+    path: '/welcome',
+    element: (
+      <RequireCampus>
+        <LandingPage />
+      </RequireCampus>
+    ),
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/login',
+    element: (
+      <RequireCampus>
+        <LoginPage />
+      </RequireCampus>
+    ),
+    errorElement: <RouteError />,
+  },
+  {
+    path: '/register',
+    element: (
+      <RequireCampus>
+        <RegisterPage />
+      </RequireCampus>
+    ),
+    errorElement: <RouteError />,
+  },
   {
     path: '/i/:token',
     element: (
@@ -32,11 +72,29 @@ export const router = createBrowserRouter([
     ),
     errorElement: <RouteError />,
   },
+  ...(
+    [
+      ['/door/:roomId', DoorPage],
+      ['/poster/:roomId', PosterPage],
+    ] as const
+  ).map(([path, Page]) => ({
+    path,
+    element: (
+      <RequireCampus>
+        <Suspense fallback={<Skeleton className="m-6 h-96" />}>
+          <Page />
+        </Suspense>
+      </RequireCampus>
+    ),
+    errorElement: <RouteError />,
+  })),
   {
     element: (
-      <RequireAuth>
-        <AppShell />
-      </RequireAuth>
+      <RequireCampus>
+        <RequireAuth>
+          <AppShell />
+        </RequireAuth>
+      </RequireCampus>
     ),
     errorElement: <RouteError />,
     children: [
@@ -53,7 +111,7 @@ export const router = createBrowserRouter([
       { path: 'me', element: <MyReservationsPage /> },
       { path: 'me/reservations', element: <Navigate to="/me" replace /> },
       { path: 'notifications', element: <NotificationsPage /> },
-      { path: 'demo', element: <DemoPage /> },
+      { path: 'demo', element: <DemoOnly /> }, // demo deployments only; 404 elsewhere
       { path: '*', element: <NotFoundPage /> },
     ],
   },

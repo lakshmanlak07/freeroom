@@ -1,4 +1,4 @@
-import type { Role } from '@freeroom/shared';
+import type { Equipment, Role, RoomType } from '@freeroom/shared';
 import { findClassConflicts, type ClassEvent } from './classConflict';
 import { DEFAULT_ROLE_LIMITS, type RoleLimits } from './permissions';
 import { err, ok, type Result } from './result';
@@ -42,3 +42,17 @@ export function validateReservationRequest(
   }
   return ok();
 }
+
+export const LECTURE_HALL_MIN_SEATS = 60;
+
+/**
+ * Room type (FEATURE_BACKLOG 22).
+ * ponytail: guessed from seats and equipment, because no connector gives us a room type yet.
+ * Replace with the room system's own type when one does.
+ */
+export const roomTypeOf = (r: { capacity: number; equipment: readonly Equipment[] }): RoomType =>
+  r.equipment.includes('computers')
+    ? 'computerLab'
+    : r.capacity >= LECTURE_HALL_MIN_SEATS
+      ? 'lectureHall'
+      : 'classroom';

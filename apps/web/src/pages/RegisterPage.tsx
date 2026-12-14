@@ -6,6 +6,7 @@ import { ApiError } from '@/api/client';
 import { FullPageSpinner, useAuth } from '@/auth/AuthProvider';
 import { Button, inputClass } from '@/components/ui/button';
 import { BrandPanel } from './LoginPage';
+import { LegalLinks } from '@/components/LegalLinks';
 
 /** Onboarding (/register). Role is never chosen here: everyone starts as Student (PRD §7, option 2). */
 export function RegisterPage() {
@@ -165,6 +166,10 @@ export function RegisterPage() {
           <Button type="submit" size="lg" className="w-full" disabled={busy}>
             {busy ? 'Saving…' : 'Finish setup'}
           </Button>
+          <p className="text-xs text-muted">
+            By finishing setup you agree to the Terms and Privacy Policy.
+          </p>
+          <LegalLinks className="mt-0" />
         </form>
       </main>
     </div>

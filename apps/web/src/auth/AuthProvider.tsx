@@ -18,6 +18,7 @@ import { Navigate, useLocation } from 'react-router';
 import { ApiError, createApi, type Api } from '../api/client';
 import { useConfig, usesCognito, type AppConfig } from '../config';
 import { onMeFailure, signInPathFor } from './session';
+import { chosenCampus } from '@/lib/tenant';
 
 type Status = 'loading' | 'signedOut' | 'needsRegistration' | 'ready' | 'error';
 
@@ -31,6 +32,8 @@ interface AuthState {
   signUp(email: string, password: string): Promise<void>;
   confirmSignUp(email: string, code: string, password: string): Promise<void>;
   signOut(): Promise<void>;
+  /** Erase my FreeRoom data, then my sign-in account (Cognito), then sign out. */
+  deleteAccount(): Promise<void>;
   refresh(): Promise<void>;
 }
 
@@ -86,7 +89,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const api = useMemo(
     () =>
       createApi(config.apiUrl, async (): Promise<Record<string, string>> => {
-        if (mode === 'dev') return devUser ? { 'x-dev-user': devUser } : {};
+        if (mode === 'dev') {
+          // Dev stand-in for the token's campus claim (FreeRoom Global BR-11).
+          const campus = chosenCampus();
+          return devUser
+            ? { 'x-dev-user': devUser, ...(campus && { 'x-dev-tenant': campus }) }
+            : {};
+        }
         const auth = await amplify(config);
         const token = (await auth.fetchAuthSession()).tokens?.idToken?.toString();
         return token ? { authorization: `Bearer ${token}` } : {};
@@ -169,6 +178,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const auth = await amplify(config);
       await auth.confirmSignUp({ username: email, confirmationCode: code });
       await value.signIn(email, password);
+    },
+    async deleteAccount() {
+      await value.api.deleteAccount();
+      if (mode === 'cognito') {
+        // The user deletes their own Cognito user with their own session (no admin IAM needed).
+        await (await amplify(config)).deleteUser();
+      }
+      // deleteUser already ended the Cognito session: clear local state without another call.
+      queryClient.clear();
+      store.set(null);
+      setDevUser(null);
+      setMe(null);
+      setStatus('signedOut');
     },
     async signOut() {
       if (mode === 'cognito') await (await amplify(config)).signOut();

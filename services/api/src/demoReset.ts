@@ -5,7 +5,7 @@
  */
 import { BatchWriteCommand, GetCommand, PutCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import type { Db, Item } from './data/db';
-import { keys } from './data/keys';
+import { keys, tenantPrefix } from './data/keys';
 import { getDemoIds, seedDemo } from './demoSeed';
 import type { Logger } from './logger';
 import { syncSchedule } from './sync/syncSchedule';
@@ -34,9 +34,13 @@ export async function resetDemo(deps: ResetDeps, by: ResetBy) {
     for (const i of page.Items ?? []) {
       const pk = String(i.PK);
       const sk = String(i.SK);
+      // FreeRoom Global: only this tenant's items (the scan sees the whole table).
+      const tp = tenantPrefix();
+      if (!pk.startsWith(tp)) continue;
+      const local = pk.slice(tp.length);
       if (
-        pk.startsWith(keys.prefix.res) ||
-        pk.startsWith(keys.prefix.idemp) ||
+        local.startsWith(keys.prefix.res) ||
+        local.startsWith(keys.prefix.idemp) ||
         pk === keys.injectedPk ||
         sk === keys.quota('x').SK ||
         sk === keys.claimQuota('x').SK ||

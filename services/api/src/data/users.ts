@@ -256,3 +256,32 @@ export async function takeRateToken(
   );
   return (r.Attributes?.n as number) <= limit;
 }
+
+/**
+ * "Once per rolling window" marker for one user and one bucket: a conditional put that only
+ * succeeds when no unexpired marker exists. Returns false while the previous one still counts.
+ */
+export async function takeOnce(
+  db: Db,
+  userId: string,
+  bucket: string,
+  now: Date,
+  windowMs: number,
+) {
+  const until = now.getTime() + windowMs;
+  try {
+    await db.doc.send(
+      new PutCommand({
+        TableName: db.table,
+        Item: { ...keys.rate(userId, bucket, 'once'), until, ttl: Math.floor(until / 1000) + 60 },
+        ConditionExpression: 'attribute_not_exists(PK) OR #u <= :now',
+        ExpressionAttributeNames: { '#u': 'until' },
+        ExpressionAttributeValues: { ':now': now.getTime() },
+      }),
+    );
+    return true;
+  } catch (e) {
+    if ((e as { name?: string }).name === 'ConditionalCheckFailedException') return false;
+    throw e;
+  }
+}

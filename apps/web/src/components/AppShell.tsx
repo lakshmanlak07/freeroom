@@ -1,5 +1,6 @@
 import type { Role } from '@freeroom/shared';
 import {
+  GraduationCap,
   Bell,
   CalendarCheck,
   DoorOpen,
@@ -13,7 +14,12 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useAuth } from '@/auth/AuthProvider';
 import { NotificationBell, useNotifications } from '@/pages/NotificationsPage';
-import { useConfig } from '@/config';
+import { useConfig, useFeature } from '@/config';
+import { useTenant } from '@/lib/tenant';
+import { PreviewBanner } from './PreviewBanner';
+import { NativeBridge } from './NativeBridge';
+import { DeleteAccountButton } from './DeleteAccount';
+import { LegalLinks } from './LegalLinks';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from './ErrorBoundary';
 import { GuidedTour } from './GuidedTour';
@@ -64,6 +70,8 @@ export function AppShell() {
   const config = useConfig();
   const { me, signOut } = useAuth();
   const location = useLocation();
+  const picker = useFeature('campusPicker');
+  const tenant = useTenant();
   useEffect(() => {
     // Move focus to content on navigation so keyboard/screen-reader users land in the page.
     document.getElementById('main')?.focus({ preventScroll: true });
@@ -116,18 +124,29 @@ export function AppShell() {
               <ThemeToggle onRail />
               <FoxToggle onRail />
             </div>
+            {picker && (
+              <Link
+                to="/campus"
+                className="mt-3 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-white/85 hover:bg-white/10"
+              >
+                <GraduationCap className="size-4" aria-hidden /> Switch campus ({tenant.shortName})
+              </Link>
+            )}
             <button
               onClick={() => void signOut()}
               className="mt-3 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-white/85 hover:bg-white/10"
             >
               <LogOut className="size-4" aria-hidden /> Sign out
             </button>
+            <DeleteAccountButton onRail />
+            <LegalLinks onRail />
           </div>
         )}
       </aside>
 
       <div className="flex min-h-dvh min-w-0 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
         <TopBar />
+        <PreviewBanner />
         <main id="main" tabIndex={-1} className="flex-1 outline-none">
           <ErrorBoundary>
             <Outlet />
@@ -138,6 +157,15 @@ export function AppShell() {
               <h2 className="text-sm font-semibold text-muted">Appearance</h2>
               <ThemeToggle />
               <FoxToggle />
+              {picker && (
+                <Link
+                  to="/campus"
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface text-sm font-semibold"
+                >
+                  <GraduationCap className="size-4" aria-hidden /> Switch campus ({tenant.shortName}
+                  )
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => void signOut()}
@@ -145,11 +173,14 @@ export function AppShell() {
               >
                 <LogOut className="size-4" aria-hidden /> Sign out ({me.displayAlias})
               </button>
+              <DeleteAccountButton />
+              <LegalLinks />
             </section>
           )}
         </main>
         {config.demoMode && <GuidedTour />}
         <FoxCompanion />
+        <NativeBridge />
       </div>
 
       <nav

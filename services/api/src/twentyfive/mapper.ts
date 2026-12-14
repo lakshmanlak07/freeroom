@@ -66,6 +66,19 @@ const FEATURE_MAP: Record<string, Equipment> = {
   outlets: 'outlets',
   'ada accessible': 'accessible',
   accessible: 'accessible',
+  // TODO(25live): guessed names; each campus lists these differently.
+  'hearing loop': 'hearingLoop',
+  'induction loop': 'hearingLoop',
+  'assistive listening': 'hearingLoop',
+  'sensory friendly': 'sensoryFriendly',
+  'low stimulation': 'sensoryFriendly',
+  quiet: 'quiet',
+  'quiet room': 'quiet',
+  'natural light': 'naturalLight',
+  windows: 'naturalLight',
+  'movable furniture': 'movableFurniture',
+  'moveable furniture': 'movableFurniture',
+  'food allowed': 'foodAllowed',
 };
 
 const KNOWN_BUILDINGS = new Set(CAMPUS_BUILDINGS.map((b) => b.buildingId));
@@ -90,7 +103,7 @@ export function mapSpace(raw: RawSpace): SourceRoom | null {
     name: raw.formal_name ?? raw.space_name,
     capacity: raw.max_capacity,
     equipment,
-    twentyFiveLiveId: raw.space_id,
+    sourceId: String(raw.space_id),
   };
 }
 

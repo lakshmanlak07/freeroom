@@ -1,6 +1,8 @@
 /** P7 demo seed: Demo → Reset re-seeds a rich state, and the seed never breaks BR-1. */
 import { describe, expect, it } from 'vitest';
 import { LOCAL_DEMO_IDS, seedDemo } from '../src/demoSeed';
+import { listStrikes } from '../src/data/reservations';
+import { sweep } from '../src/sweeper';
 import { setupTestApp } from './helpers';
 
 const NOW = new Date('2026-11-16T12:00:00Z'); // Mon 07:00 EST
@@ -25,6 +27,19 @@ describe('demo seed', { timeout: 240_000 }, () => {
     expect(incoming.body.claims.map((c: { status: string }) => c.status)).toContain('PENDING');
     const confirm = await t.req('student1', 'POST', `/reservations/${s.pending}/confirm`);
     expect(confirm.status).toBe(200); // window open, cutoff not yet passed
+  });
+
+  it('busy-now demo bookings are checked in: the no-show sweep never pauses demo accounts', async () => {
+    const t = await setupTestApp({ now: NOW, deps: { features: { checkIn: true } } });
+    await seedDemo(t.db, LOCAL_DEMO_IDS, NOW);
+    await sweep(t.db, new Date(NOW.getTime() + 30 * 60_000), { noShow: true });
+    expect(await listStrikes(t.db, LOCAL_DEMO_IDS.faculty1, NOW)).toEqual([]);
+    const mine = await t.req('faculty1', 'GET', '/me/reservations');
+    const busy = (
+      mine.body.reservations as { status: string; checkedInAt: string | null }[]
+    ).filter((r) => r.checkedInAt);
+    expect(busy.length).toBeGreaterThan(0);
+    expect(busy.every((r) => r.status === 'CONFIRMED')).toBe(true);
   });
 
   it('skips rooms with a class right now (BR-1)', async () => {

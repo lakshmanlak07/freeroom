@@ -15,6 +15,16 @@ export const ACTIVE_RESERVATION_STATUSES: readonly ReservationStatus[] = [
 ];
 const isActive = (s: ReservationStatus) => ACTIVE_RESERVATION_STATUSES.includes(s);
 
+/**
+ * Statuses that keep a room busy for [start, end). COMPLETED is only ever set by "end early",
+ * which moves `end` to the next slot boundary and keeps those slot locks, so the room must show
+ * busy until then (otherwise it looks free while booking it says SLOT_TAKEN).
+ */
+export const ROOM_HOLDING_STATUSES: readonly ReservationStatus[] = [
+  ...ACTIVE_RESERVATION_STATUSES,
+  'COMPLETED',
+];
+
 interface ResLike {
   status: ReservationStatus;
   start: Date;
