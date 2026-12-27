@@ -140,12 +140,18 @@ test('map renders: style 200, tiles 200, canvas painted, building markers', asyn
 test.afterAll(async () => {
   if (!roomId) return;
   await owner.goto('/me');
-  const row = owner
+  // The random room may also hold a booking that another device profile already cancelled,
+  // or a seeded one at another time: match this slot, and only a booking that can be cancelled.
+  const mine = owner
     .getByRole('list', { name: 'Upcoming reservations' })
     .getByRole('listitem')
     .filter({ hasText: roomId.replace('-', ' ') })
-    .first();
-  await row.getByRole('button', { name: 'Cancel' }).click();
-  await row.getByRole('button', { name: 'Yes, cancel' }).click();
-  await expect(row.getByText('Cancelled')).toBeVisible();
+    .filter({ hasText: '8:00 PM' });
+  const cancelled = mine.filter({ hasText: 'Cancelled' });
+  const active = mine.filter({ has: owner.getByRole('button', { name: /cancel/i }) }).first();
+  await expect(active).toBeVisible();
+  const before = await cancelled.count();
+  await active.getByRole('button', { name: 'Cancel' }).click();
+  await active.getByRole('button', { name: 'Yes, cancel' }).click();
+  await expect(cancelled).toHaveCount(before + 1);
 });

@@ -116,7 +116,19 @@ await flow('reserve', async () => {
 });
 
 await flow('class conflict rejected (BR-1)', async () => {
-  expect(classItem, `no class in ${room} on ${day} to test against`);
+  // Two days out can be a weekend with no classes: look further along the 7-day horizon.
+  for (let n = 3; !classItem && n <= 6; n++) {
+    const d = addDays(campusDay(new Date()), n);
+    const [from, to] = ['07:00', '23:00'].map((t) =>
+      campusLocalToUtc(`${d}T${t}:00`).toISOString(),
+    );
+    const s = await call(A, 'GET', `/rooms/${room}/schedule?from=${from}&to=${to}`);
+    expect(s.status === 200, 'schedule', s);
+    classItem = (s.body.items as { kind: string; start: string; end: string }[]).find(
+      (x) => x.kind === 'class',
+    );
+  }
+  expect(classItem, `no class in ${room} from ${day} to the end of the horizon to test against`);
   // Classes needn't sit on the 15-min grid; ask for the aligned slots covering one.
   const q = 15 * 60_000;
   const start = new Date(Math.floor(Date.parse(classItem!.start) / q) * q).toISOString();
